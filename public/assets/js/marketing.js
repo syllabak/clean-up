@@ -52,6 +52,23 @@
     }
   }
 
+  // Étapes du parcours -> événements standard Meta et événements Google Analytics 4. Rien n'est envoyé avant l'accord du visiteur.
+  var MAP = {
+    service_view: ['ViewContent', 'view_item'], service_selected: ['ViewContent', 'select_item'], options_set: ['CustomizeProduct', 'select_options'],
+    location_set: ['FindLocation', 'select_location'], slot_selected: ['Schedule', 'select_slot'], contact_step: ['InitiateCheckout', 'begin_checkout'],
+    chatbot_open: ['Contact', 'chatbot_open'], whatsapp_click: ['Contact', 'whatsapp_click'], payment_click: ['AddPaymentInfo', 'add_payment_info']
+  };
+  window.CuAds = {
+    track: function (step, data) {
+      var m = MAP[step]; if (!m) return;
+      var p = { currency: cfg.currency };
+      if (data && data.name) { p.content_name = String(data.name).slice(0, 100); p.content_type = 'service'; }
+      if (data && data.id) p.content_ids = [String(data.id)];
+      if (window.fbq) window.fbq('track', m[0], p);
+      if (window.gtag && cfg.ga4) window.gtag('event', m[1], { item_name: p.content_name, item_id: data && data.id ? String(data.id) : undefined, currency: cfg.currency });
+    }
+  };
+
   function start() { loadMeta(); loadGoogle(); conversion(); }
 
   function banner() {

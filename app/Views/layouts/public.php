@@ -8,6 +8,7 @@ $brandMark = ($logo ? '<img class="brand-logo" src="' . e($logo) . '" alt="' . (
 <head>
 <meta charset="utf-8">
 <meta name="base-path" content="<?= e(base_path()) ?>">
+<meta name="csrf-token" content="<?= e(\App\Core\Csrf::token()) ?>">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title><?= e($title ?? $company) ?></title>
 <?= \App\Services\SeoService::head(['title' => $title ?? $company, 'description' => $meta ?? '', 'noindex' => !empty($noindex), 'image' => $og_image ?? '', 'schemas' => $schemas ?? [], 'og_type' => $og_type ?? 'website']) ?>
@@ -82,6 +83,7 @@ $brandMark = ($logo ? '<img class="brand-logo" src="' . e($logo) . '" alt="' . (
 <?php if (setting('chatbot_enabled', '1') === '1' && !in_array('booking.js', (array) ($page_js ?? []), true)): ?><div id="cb-root" data-label="<?= e(\App\Services\ThemeService::chatLabel()) ?>"></div><script src="<?= asset('js/photos.js') ?>" defer></script><script src="<?= asset('js/chatbot.js') ?>" defer></script><?php endif ?>
 <script src="<?= asset('vendor/bootstrap.bundle.min.js') ?>"></script>
 <script src="<?= asset('js/app.js') ?>"></script>
+<script src="<?= asset('js/journey.js') ?>"></script>
 <?php foreach ((array) ($page_js ?? []) as $js): ?><script src="<?= asset(str_contains($js, '/') ? $js : 'js/' . $js) ?>"></script><?php endforeach ?>
 </body>
 </html>

@@ -3,7 +3,7 @@ $minDur = (int) $s['base_duration'] + ($formulas ? min(array_map(fn($f) => (int)
 $unit = $s['billing_unit'] === 'per_sqm' ? ' /m²' : ($s['billing_unit'] === 'per_item' ? ' /unité' : '');
 $wa = preg_replace('/\D/', '', (string) setting('company_whatsapp', ''));
 ?>
-<div class="page-head"><div class="container"><p class="mb-1"><a href="/services">← Tous les services</a></p><h1><?= e($s['name']) ?></h1><?php if ($s['short_description']): ?><p class="mb-0 text-muted"><?= e($s['short_description']) ?></p><?php endif ?></div></div>
+<div class="page-head" data-track="service_view" data-service="<?= (int) $s['id'] ?>" data-name="<?= e($s['name']) ?>"><div class="container"><p class="mb-1"><a href="/services">← Tous les services</a></p><h1><?= e($s['name']) ?></h1><?php if ($s['short_description']): ?><p class="mb-0 text-muted"><?= e($s['short_description']) ?></p><?php endif ?></div></div>
 <div class="container section">
   <div class="row g-4">
     <div class="col-lg-8">

@@ -150,6 +150,7 @@ final class SeoService
             ['Plan du site (sitemap.xml)', true, self::origin() . '/sitemap.xml : à déclarer dans Google Search Console et Bing Webmaster.'],
             ['Google Search Console', trim((string) setting('seo_google_verification', '')) !== '', 'Code de vérification à saisir ci-dessous (balise HTML).'],
             ['Bing Webmaster Tools', trim((string) setting('seo_bing_verification', '')) !== '', 'Code de vérification à saisir ci-dessous (balise HTML).'],
+            ['Pixel Meta (Facebook / Instagram)', TrackingService::metaPixel() !== null, TrackingService::metaPixel() ? 'Pixel ' . TrackingService::metaPixel() . ' actif (après accord du visiteur).' : 'À renseigner dans Marketing → Canaux → Meta (identifiant du pixel).'],
             ['Google Analytics 4', $g['ga4'] !== null, $g['ga4'] ? 'Mesure ' . $g['ga4'] . ' active (après accord du visiteur).' : 'À renseigner dans Marketing → Canaux (identifiant G-XXXXXXX).'],
             ['Chaîne YouTube', self::socialUrl('youtube') !== '', self::socialUrl('youtube') ?: 'Adresse de votre chaîne à saisir ci-dessous.'],
             ['Vidéo sur la page d\'accueil', self::videoId() !== '', self::videoId() ? 'Vidéo ' . self::videoId() . ' affichée sur l\'accueil.' : 'Adresse d\'une vidéo YouTube à saisir ci-dessous (facultatif).'],

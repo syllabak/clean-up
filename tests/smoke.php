@@ -701,9 +701,36 @@ $admin->post($sa, ['_csrf' => $tk(), 'seo_google_verification' => '"><script>x</
 T::eq(\App\Services\SeoService::youtubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5'), 'dQw4w9WgXcQ', 'identifiant YouTube lu dans une adresse watch');
 T::eq(\App\Services\SeoService::youtubeId('https://www.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ', 'identifiant YouTube lu dans une adresse shorts');
 T::eq(\App\Services\SeoService::youtubeId('https://evil.com/watch?v=dQw4w9WgXcQ'), '', 'adresse vidéo hors YouTube refusée');
+T::group('Parcours client : suivi des étapes, entonnoir, Meta et Google');
+\App\Core\Database::reset(); \App\Core\Database::exec('DELETE FROM journey_events');
+$jc = new Client($port); $jt = fn() => $jc->token('/reserver');
+[$s, , $b] = $jc->get('/reserver'); T::ok($s === 200 && str_contains($b, 'name="csrf-token"') && str_contains($b, 'js/journey.js'), 'pages publiques : jeton et script de suivi du parcours');
+$tok = $jt();
+foreach (['booking_opened', 'service_selected', 'options_set'] as $st) { [$s] = $jc->post('/api/journey', ['_csrf' => $tok, 'step' => $st, 'service' => '1']); T::eq($s, 204, "étape « $st » acceptée"); }
+$jc->post('/api/journey', ['_csrf' => $tok, 'step' => 'options_set']);   // doublon
+\App\Core\Database::reset();
+T::eq((int) \App\Core\Database::val("SELECT COUNT(*) FROM journey_events WHERE step = 'options_set'"), 1, 'une étape n\'est comptée qu\'une fois par session');
+$jc->post('/api/journey', ['_csrf' => $tok, 'step' => 'booking_confirmed']); $jc->post('/api/journey', ['_csrf' => $tok, 'step' => 'inconnue']); \App\Core\Database::reset();
+T::eq((int) \App\Core\Database::val("SELECT COUNT(*) FROM journey_events WHERE step IN ('booking_confirmed','inconnue')"), 0, 'le navigateur ne peut pas déclarer une confirmation ni une étape inventée');
+[$s] = (new Client($port))->post('/api/journey', ['step' => 'booking_opened']); T::eq($s, 419, 'sans jeton de sécurité : refusé (419)');
+$jc2 = new Client($port); $jc2->get('/reserver');
+$jc2->post('/api/journey', ['_csrf' => $jc2->token('/reserver'), 'step' => 'booking_opened']);
+$jc2->post('/api/journey', ['_csrf' => $jc2->token('/reserver'), 'step' => 'service_selected', 'service' => '1']);
+\App\Core\Database::reset();
+$f = \App\Services\JourneyService::funnel(30);
+T::ok($f[0]['n'] === 2 && $f[1]['n'] === 2 && $f[2]['n'] === 1 && $f[2]['lost'] === 1, 'entonnoir : visiteurs par étape et pertes calculés');
+T::eq(\App\Services\JourneyService::biggestLoss($f)['step'] ?? '', 'options_set', 'étape où l\'on perd le plus de visiteurs repérée');
+[, , $b] = $admin->get('/admin/parcours'); T::ok(str_contains($b, 'Entonnoir de réservation') && str_contains($b, 'Page de réservation ouverte') && str_contains($b, 'Pixel Meta'), 'administration : entonnoir, origine, pixel Meta et Google Analytics');
+[$s] = (new Client($port))->get('/admin/parcours'); T::eq($s, 302, 'rapport du parcours : réservé à l\'équipe connectée');
+[, , $b] = $admin->get('/admin/marketing'); T::ok(str_contains($b, '/admin/parcours'), 'lien « Parcours client » dans Marketing');
+$jb = new Client($port); $jb->get('/reserver');
+$before = (int) \App\Core\Database::val('SELECT COUNT(*) FROM journey_events');
+$jb->req('POST', '/api/journey', ['_csrf' => $jb->token('/reserver'), 'step' => 'booking_opened'], ['User-Agent: Googlebot/2.1']); \App\Core\Database::reset();
+T::eq((int) \App\Core\Database::val('SELECT COUNT(*) FROM journey_events'), $before, 'robots d\'indexation : jamais comptés');
 T::group('Mise à jour de la base sans terminal');
 [, , $b] = $admin->get('/admin'); T::ok(!str_contains($b, 'La base de données n\'est pas à jour'), 'base à jour : aucun bandeau d\'alerte');
-$last = \App\Core\Database::val('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'); \App\Core\Database::exec('DELETE FROM migrations WHERE name = ?', [$last]);
+$last = '019_chatbot';   // migration qui peut être rejouée sans effet de bord
+\App\Core\Database::exec('DELETE FROM migrations WHERE name = ?', [$last]);
 [, , $b] = $admin->get('/admin'); T::ok(str_contains($b, 'La base de données n\'est pas à jour') && str_contains($b, '/admin/mise-a-jour-base'), 'évolution en attente : bandeau avec bouton de mise à jour');
 $admin->post('/admin/mise-a-jour-base', ['_csrf' => $admin->token('/admin')]); \App\Core\Database::reset();
 T::eq(count(\App\Core\Migrator::pending()), 0, 'bouton « Mettre à jour » : migrations appliquées');

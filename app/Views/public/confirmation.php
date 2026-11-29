@@ -24,7 +24,7 @@
   <div class="panel"><h2 class="h6">Payer en ligne (facultatif)</h2>
     <p class="small text-muted mb-2">Wave, Orange Money, Free Money ou carte, sur la page sécurisée du prestataire : <?= e(money((int) $b['total'])) ?>. Vous pouvez aussi régler l'équipe après l'intervention.</p>
     <form method="post" action="/reservation/<?= e($b['reference']) ?>/payer" class="d-flex flex-wrap gap-2"><?= csrf_field() ?>
-      <?php foreach ($pay_providers as $k => $name): ?><button class="btn btn-lemon" name="provider" value="<?= e($k) ?>">Payer avec <?= e($name) ?></button><?php endforeach ?></form></div>
+      <?php foreach ($pay_providers as $k => $name): ?><button class="btn btn-lemon" name="provider" value="<?= e($k) ?>" data-track-click="payment_click">Payer avec <?= e($name) ?></button><?php endforeach ?></form></div>
   <?php elseif (!empty($b['paid_at'])): ?>
   <div class="panel"><p class="mb-0"><span class="badge text-bg-success">Payé en ligne</span> <span class="small text-muted"><?= e(money((int) $b['total'])) ?> reçus. Rien à régler à l'équipe.</span></p></div>
   <?php endif ?>

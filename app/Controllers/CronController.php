@@ -20,6 +20,7 @@ final class CronController extends Controller
     {
         $this->checkToken();
         $n = new NotificationService();
+        \App\Services\JourneyService::purge();   // la mesure du parcours est gardée 180 jours
         json_response(['reminders' => $n->sendReminders(), 'retried_ok' => $n->retryDue(), 'campaign_messages' => (new \App\Services\MarketingService())->processQueue(), 'subscriptions' => (new \App\Services\SubscriptionService())->generateAll()]);
     }
 

@@ -97,6 +97,7 @@ final class BookingController extends Controller
         } catch (SlotUnavailableException $e) {
             json_response(['error' => $e->getMessage(), 'code' => 'slot_taken'], 409);
         }
+        \App\Services\JourneyService::record('booking_confirmed', (int) ($in['service_id'] ?? 0) ?: null);
         \App\Services\TrackingService::sendMeta('Lead', $b['reference'], ['phone' => $b['customer_phone'], 'email' => $b['customer_email'] ?? '', 'first_name' => $b['customer_first_name'], 'last_name' => $b['customer_last_name']], (int) $b['total']);
         Session::set('last_booking', $b['reference']);
         Session::set('track_ok', array_merge(Session::get('track_ok', []), [$b['reference'] => true]));
