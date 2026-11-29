@@ -199,3 +199,7 @@ Un bouton « Prendre rendez-vous » sur le site ouvre une conversation qui rése
 ## Apparence
 
 Administration → Configuration → Apparence : thème (5 palettes prêtes ou couleurs libres), logo, couleur des boutons, texte, couleurs et position du bouton du chatbot. Aperçu en direct, application immédiate sur le site public, bouton « Rétablir l apparence d origine ». Les couleurs sont validées (#RRGGBB) avant d être écrites dans la page ; le texte des boutons passe automatiquement en noir ou blanc selon le fond.
+
+## Référencement, Google Analytics et YouTube
+
+Administration → Configuration → Référencement : codes de vérification Google Search Console et Bing Webmaster (la balise entière peut être collée), description du site, image de partage, chaîne YouTube, vidéo d accueil (chargée au clic, sans cookie avant), réseaux sociaux. Le site publie tout seul adresse canonique, Open Graph, Twitter Cards et données structurées JSON-LD (entreprise locale, service avec prix, questions fréquentes, vidéo), ainsi que /robots.txt et /sitemap.xml. Google Analytics 4 se règle dans Marketing → Canaux → Google (identifiant G-XXXXXXXXXX), chargé après accord du visiteur.

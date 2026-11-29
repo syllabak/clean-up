@@ -10,8 +10,7 @@ $brandMark = ($logo ? '<img class="brand-logo" src="' . e($logo) . '" alt="' . (
 <meta name="base-path" content="<?= e(base_path()) ?>">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title><?= e($title ?? $company) ?></title>
-<meta name="description" content="<?= e($meta ?? 'Nettoyage à domicile et au bureau : lavage auto, canapés, matelas, tapis, maison, bureaux. Réservation en ligne, équipes mobiles.') ?>">
-<?php if (!empty($noindex)): ?><meta name="robots" content="noindex"><?php endif ?>
+<?= \App\Services\SeoService::head(['title' => $title ?? $company, 'description' => $meta ?? '', 'noindex' => !empty($noindex), 'image' => $og_image ?? '', 'schemas' => $schemas ?? [], 'og_type' => $og_type ?? 'website']) ?>
 <meta name="theme-color" content="<?= e(\App\Services\ThemeService::get('theme_dark')) ?>">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" href="/assets/icons/icon-192.png">
@@ -55,6 +54,8 @@ $brandMark = ($logo ? '<img class="brand-logo" src="' . e($logo) . '" alt="' . (
         <p class="brand mb-2"><?= $brandMark ?></p>
         <p class="mb-1">Nettoyage mobile à Dakar et environs.</p>
         <p class="mb-0 small opacity-75"><?= e(setting('company_address')) ?></p>
+        <?php if ($socials = \App\Services\SeoService::socials()): ?><p class="mt-3 mb-0 d-flex flex-wrap gap-2" aria-label="Suivez-nous">
+          <?php foreach ($socials as $net => $url): ?><a class="social-link" href="<?= e($url) ?>" target="_blank" rel="me noopener" aria-label="<?= e(\App\Services\SeoService::SOCIAL[$net][0]) ?>"><?= e(\App\Services\SeoService::SOCIAL[$net][0]) ?></a><?php endforeach ?></p><?php endif ?>
       </div>
       <div class="col-6 col-md-3">
         <p class="fw-semibold mb-2">Nous joindre</p>

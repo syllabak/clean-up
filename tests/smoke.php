@@ -70,7 +70,7 @@ foreach (['/' => 'Net', '/services' => 'Nos services', '/services/lavage-automob
 [$s, , $b] = $c->get('/sw.js'); T::ok($s === 200 && str_contains($b, 'NEVER') && str_contains($b, 'admin|agent|api|reservation'), 'service worker exclut admin/agent/api/réservation du cache');
 [$s] = $c->get('/assets/icons/icon-512.png'); T::eq($s, 200, 'icône PNG servie');
 [$s, $h] = $c->get('/'); T::ok(isset($h['content-security-policy']) && isset($h['x-content-type-options']), 'en-têtes de sécurité présents (CSP, nosniff)');
-[, , $b] = $c->get('/'); T::ok(!preg_match('#<script(?![^>]*\bsrc=)[^>]*>#i', $b), 'aucun script inline sur la page d\'accueil (compatible CSP)');
+[, , $b] = $c->get('/'); T::ok(!preg_match('#<script(?![^>]*\bsrc=)(?![^>]*application/ld\+json)[^>]*>#i', $b), 'aucun script exécutable inline sur la page d\'accueil (compatible CSP ; les blocs JSON-LD sont des données)');
 [, , $b] = $c->get('/reserver'); T::ok(!preg_match('#<script(?![^>]*\b(src|type)=)[^>]*>#i', $b), 'aucun script exécutable inline sur la page de réservation');
 
 // ------------------------------------------------------------------ Sécurité des accès
@@ -674,6 +674,33 @@ $pub = new Client($port);
 [$s, , $b] = $pub->get('/robots.txt'); T::ok($s === 200 && str_contains($b, 'Disallow: /admin') && str_contains($b, 'Sitemap:'), 'robots.txt : espace privé exclu, plan du site indiqué');
 [$s, , $b] = $pub->get('/sitemap.xml'); T::ok($s === 200 && str_contains($b, '<urlset') && str_contains($b, '/services') && !str_contains($b, '/admin'), 'sitemap.xml : pages publiques uniquement');
 [$s] = $pub->req('HEAD', '/'); T::eq($s, 200, 'requête HEAD (sondes de disponibilité) : 200 et non 404');
+T::group('Référencement : balises, données structurées, Google, Bing, YouTube');
+setting_set('chatbot_enabled', '1'); \App\Core\Database::reset();
+$sp = new Client($port); $sa = '/admin/referencement';
+[$s] = $sp->get($sa); T::eq($s, 302, 'page Référencement : réservée à l\'administrateur connecté');
+[$s, , $b] = $admin->get($sa); T::ok($s === 200 && str_contains($b, 'name="seo_google_verification"') && str_contains($b, 'name="social_youtube"') && str_contains($b, '/sitemap.xml'), 'page Référencement : Google, Bing, YouTube, plan du site');
+[, , $b] = $admin->get('/admin/configuration'); T::ok(str_contains($b, '/admin/referencement'), 'carte « Référencement » dans la configuration');
+[, , $b] = $sp->get('/'); T::ok(str_contains($b, 'rel="canonical"') && str_contains($b, 'property="og:title"') && str_contains($b, 'twitter:card') && str_contains($b, '"@type":"CleaningService"'), 'accueil : adresse canonique, Open Graph, Twitter, entreprise locale (JSON-LD)');
+T::ok(!str_contains($b, 'google-site-verification') && !str_contains($b, 'yt-box'), 'sans réglage : ni code de vérification ni vidéo');
+$tk = fn() => $admin->token($sa);
+$admin->post($sa, ['_csrf' => $tk(), 'seo_google_verification' => '<meta name="google-site-verification" content="AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg" />', 'seo_bing_verification' => '0123456789ABCDEF0123456789ABCDEF',
+    'social_youtube' => 'https://www.youtube.com/@cleanupdakar', 'youtube_video' => 'https://youtu.be/dQw4w9WgXcQ', 'social_facebook' => 'https://www.facebook.com/cleanupdakar', 'seo_description' => 'Nettoyage à domicile à Dakar.']); \App\Core\Database::reset();
+[, , $b] = $sp->get('/'); T::ok(str_contains($b, 'name="google-site-verification" content="AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg"') && str_contains($b, 'name="msvalidate.01" content="0123456789ABCDEF0123456789ABCDEF"'), 'codes Google Search Console et Bing Webmaster ajoutés (balise collée acceptée)');
+T::ok(str_contains($b, 'data-yt="dQw4w9WgXcQ"') && str_contains($b, '"@type":"VideoObject"') && str_contains($b, 'youtube.com/@cleanupdakar') && str_contains($b, '"sameAs"'), 'YouTube : vidéo sur l\'accueil, lien de chaîne, données vidéo et profils officiels');
+T::ok(!str_contains($b, '<iframe'), 'aucun lecteur YouTube chargé avant le clic');
+[$s, $h] = $sp->get('/'); T::ok(str_contains(implode(' ', $h['content-security-policy'] ?? []), 'frame-src \'self\' https://www.youtube-nocookie.com'), 'CSP : seul youtube-nocookie est autorisé en cadre');
+$admin->post($sa, ['_csrf' => $tk(), 'social_youtube' => 'https://evil.example/@x']); \App\Core\Database::reset();
+T::eq(setting('social_youtube'), 'https://www.youtube.com/@cleanupdakar', 'adresse YouTube hors domaine refusée, la précédente est gardée');
+$admin->post($sa, ['_csrf' => $tk(), 'youtube_video' => 'pas une video']); \App\Core\Database::reset();
+T::eq(setting('youtube_video'), 'https://youtu.be/dQw4w9WgXcQ', 'vidéo YouTube invalide refusée');
+$admin->post($sa, ['_csrf' => $tk(), 'seo_google_verification' => '"><script>x</script>']); \App\Core\Database::reset();
+[, , $b] = $sp->get('/'); T::ok(!str_contains($b, '<script>x</script>'), 'code de vérification piégé refusé : rien n\'est injecté');
+[, , $b] = $sp->get('/services'); preg_match('~href="(/services/[a-z0-9\-]+)"~', $b, $m); [$s, , $b] = $sp->get($m[1] ?? '/services/x'); T::ok($s === 200 && str_contains($b, '"@type":"Service"') && str_contains($b, '"priceCurrency":"XOF"') && str_contains($b, 'rel="canonical"'), 'page service : données structurées Service avec prix, adresse canonique');
+[, , $b] = $sp->get('/faq'); T::ok(str_contains($b, '"@type":"FAQPage"'), 'page questions : données structurées FAQPage');
+[, , $b] = $sp->get('/suivi'); T::ok(str_contains($b, 'content="noindex"') && !str_contains($b, 'rel="canonical"'), 'pages privées : noindex, sans balises de partage');
+T::eq(\App\Services\SeoService::youtubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5'), 'dQw4w9WgXcQ', 'identifiant YouTube lu dans une adresse watch');
+T::eq(\App\Services\SeoService::youtubeId('https://www.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ', 'identifiant YouTube lu dans une adresse shorts');
+T::eq(\App\Services\SeoService::youtubeId('https://evil.com/watch?v=dQw4w9WgXcQ'), '', 'adresse vidéo hors YouTube refusée');
 T::group('Mise à jour de la base sans terminal');
 [, , $b] = $admin->get('/admin'); T::ok(!str_contains($b, 'La base de données n\'est pas à jour'), 'base à jour : aucun bandeau d\'alerte');
 $last = \App\Core\Database::val('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'); \App\Core\Database::exec('DELETE FROM migrations WHERE name = ?', [$last]);

@@ -13,6 +13,16 @@
   </div>
 </section>
 
+<?php if (!empty($video_id)): ?>
+<section class="section section-foam">
+  <div class="container">
+    <h2>Clean Up en vidéo</h2>
+    <p class="text-muted mb-3">Découvrez comment nous nettoyons chez vous<?php if ($yt = \App\Services\SeoService::socialUrl('youtube')): ?>, et abonnez-vous à <a href="<?= e($yt) ?>" target="_blank" rel="me noopener">notre chaîne YouTube</a><?php endif ?>.</p>
+    <div class="yt-box" data-yt="<?= e($video_id) ?>"><button type="button" class="yt-play" aria-label="Lire la vidéo"><span class="yt-tri" aria-hidden="true"></span><strong>Lire la vidéo</strong><small>La vidéo se charge depuis YouTube quand vous la lancez.</small></button></div>
+  </div>
+</section>
+<?php endif ?>
+
 <section class="section">
   <div class="container">
     <h2>Comment ça se passe</h2>

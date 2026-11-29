@@ -11,7 +11,9 @@ final class HomeController extends Controller
     {
         $cid = Env::companyId();
         $this->view('public/home', [
-            'title' => setting('company_name') . ' — nettoyage à domicile et au bureau',
+            'title' => setting('company_name') . ' — nettoyage à domicile et au bureau à Dakar',
+            'meta' => \App\Services\SeoService::defaultDescription(), 'video_id' => \App\Services\SeoService::videoId(),
+            'schemas' => \App\Services\SeoService::videoId() !== '' ? [\App\Services\SeoService::video(\App\Services\SeoService::videoId(), setting('company_name') . ' : le nettoyage à domicile en vidéo')] : [],
             'featured' => Database::all("SELECT * FROM services WHERE company_id = ? AND active = 1 AND deleted_at IS NULL AND featured = 1 ORDER BY sort LIMIT 6", [$cid]),
             'services' => Database::all("SELECT * FROM services WHERE company_id = ? AND active = 1 AND deleted_at IS NULL ORDER BY sort", [$cid]),
             'testimonials' => Database::all('SELECT * FROM testimonials WHERE company_id = ? AND active = 1 ORDER BY sort LIMIT 6', [$cid]),
@@ -30,7 +32,8 @@ final class HomeController extends Controller
 
     public function faq(): void
     {
-        $this->view('public/faq', ['title' => 'Questions fréquentes', 'faq' => Database::all('SELECT * FROM faq WHERE company_id = ? AND active = 1 ORDER BY sort, id', [Env::companyId()])]);
+        $faq = Database::all('SELECT * FROM faq WHERE company_id = ? AND active = 1 ORDER BY sort, id', [Env::companyId()]);
+        $this->view('public/faq', ['title' => 'Questions fréquentes', 'faq' => $faq, 'schemas' => [\App\Services\SeoService::faq($faq)]]);
     }
 
     public function contact(): void { $this->view('public/contact', ['title' => 'Contact']); }
