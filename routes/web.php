@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 use App\Core\Router;
 use App\Controllers\{SeoController, ChatbotController, PaymentController, SubscriptionController, RecruitmentController, HomeController, ServiceController, BookingController, AuthController, AgentController, CronController, WebhookController};
-use App\Controllers\Admin\{DatabaseUpdateController, AppearanceController, IntegrationsController, SubscriptionAdminController, RecruitmentAdminController, DashboardController, BookingAdminController, PlanningController, CrudController, SettingsController, NotificationAdminController, AuditController, CrmController, BusinessController, ServiceAdminController, MarketingController, SearchController, ConfigController};
+use App\Controllers\Admin\{SeoAdminController, DatabaseUpdateController, AppearanceController, IntegrationsController, SubscriptionAdminController, RecruitmentAdminController, DashboardController, BookingAdminController, PlanningController, CrudController, SettingsController, NotificationAdminController, AuditController, CrmController, BusinessController, ServiceAdminController, MarketingController, SearchController, ConfigController};
 
 $r = new Router();
 
@@ -95,6 +95,8 @@ $r->post('/admin/services/{id}/simuler', [ServiceAdminController::class, 'simula
 // CRM et gestion
 $r->get('/admin/crm', [CrmController::class, 'pipeline'], ['perm:crm.manage']);
 $r->post('/admin/mise-a-jour-base', [DatabaseUpdateController::class, 'run'], ['perm:settings.manage']);
+$r->get('/admin/referencement', [SeoAdminController::class, 'index'], ['perm:settings.manage']);
+$r->post('/admin/referencement', [SeoAdminController::class, 'save'], ['perm:settings.manage']);
 $r->get('/admin/apparence', [AppearanceController::class, 'index'], ['perm:settings.manage']);
 $r->post('/admin/apparence', [AppearanceController::class, 'save'], ['perm:settings.manage']);
 $r->get('/admin/messagerie-paiement', [IntegrationsController::class, 'index'], ['perm:settings.manage']);

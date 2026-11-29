@@ -7,11 +7,7 @@ use App\Core\{Database, Env};
 /** robots.txt et sitemap.xml : les pages publiques sont indexables, tout l'espace privé est exclu. */
 final class SeoController extends Controller
 {
-    private function origin(): string
-    {
-        $u = rtrim((string) Env::get('APP_URL', ''), '/');
-        return $u !== '' ? $u : (Request_isHttps() ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost');
-    }
+    private function origin(): string { return \App\Services\SeoService::origin(); }
 
     public function robots(): never
     {
@@ -32,4 +28,3 @@ final class SeoController extends Controller
     }
 }
 
-function Request_isHttps(): bool { return \App\Core\Request::isHttps(); }

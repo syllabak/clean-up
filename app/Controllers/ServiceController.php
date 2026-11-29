@@ -28,7 +28,10 @@ final class ServiceController extends Controller
         $s = Database::one('SELECT * FROM services WHERE company_id = ? AND slug = ? AND active = 1 AND deleted_at IS NULL', [Env::companyId(), $slug]);
         if (!$s) abort(404);
         $this->view('public/service', [
-            'title' => $s['name'], 's' => $s, 'from_price' => self::fromPrice($s),
+            'title' => $s['name'] . ' à domicile à Dakar', 's' => $s, 'from_price' => self::fromPrice($s),
+            'meta' => mb_substr(trim(strip_tags((string) ($s['short_description'] ?: $s['description']))) . ' Dès ' . number_format(self::fromPrice($s), 0, ',', ' ') . ' FCFA, réservation en ligne.', 0, 300),
+            'og_image' => $s['image'] ?: '', 'og_type' => 'product',
+            'schemas' => [\App\Services\SeoService::service($s, self::fromPrice($s), $s['image'] ?: null)],
             'formulas' => Database::all('SELECT * FROM service_prices WHERE service_id = ? AND active = 1 AND deleted_at IS NULL ORDER BY sort', [$s['id']]),
             'options' => Database::all('SELECT * FROM service_options WHERE service_id = ? AND active = 1 AND deleted_at IS NULL ORDER BY sort', [$s['id']]),
             'images' => Database::all('SELECT * FROM service_images WHERE service_id = ? ORDER BY sort', [$s['id']]),
