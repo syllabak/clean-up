@@ -608,7 +608,7 @@ T::group('Messagerie et paiement : réglages, secrets, notifications, panneau de
 \App\Core\Database::reset();
 $im = '/admin/messagerie-paiement';
 [$s] = (new Client($port))->get($im); T::eq($s, 302, 'page de réglages : réservée à l\'administrateur connecté');
-[$s, , $b] = $admin->get($im); T::ok($s === 200 && str_contains($b, 'PayTech') && str_contains($b, 'PayDunya') && str_contains($b, '/webhooks/paytech') && str_contains($b, '/webhooks/paydunya') && str_contains($b, 'Serveur SMTP') && str_contains($b, 'API HTTP du fournisseur'), 'page : email, SMS, PayTech et PayDunya avec leurs adresses de notification');
+[$s, , $b] = $admin->get($im); T::ok($s === 200 && str_contains($b, 'PayTech') && str_contains($b, 'PayDunya') && str_contains($b, '/webhooks/paytech') && str_contains($b, '/webhooks/paydunya') && str_contains($b, 'Serveur SMTP') && str_contains($b, 'API HTTP') && str_contains($b, 'Africa Mobile'), 'page : email, SMS, PayTech et PayDunya avec leurs adresses de notification');
 [, , $b] = $admin->get('/admin/configuration'); T::ok(str_contains($b, 'Messagerie et paiement'), 'carte « Messagerie et paiement » dans la configuration');
 [, , $b] = $admin->get('/admin/marketing/canaux'); T::ok(str_contains($b, 'Serveur SMTP') && str_contains($b, 'name="email_host"'), 'ancienne page des canaux marketing : toujours fonctionnelle après le partage du formulaire');
 $tk = fn() => $admin->token($im);
@@ -701,6 +701,17 @@ $admin->post($sa, ['_csrf' => $tk(), 'seo_google_verification' => '"><script>x</
 T::eq(\App\Services\SeoService::youtubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5'), 'dQw4w9WgXcQ', 'identifiant YouTube lu dans une adresse watch');
 T::eq(\App\Services\SeoService::youtubeId('https://www.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ', 'identifiant YouTube lu dans une adresse shorts');
 T::eq(\App\Services\SeoService::youtubeId('https://evil.com/watch?v=dQw4w9WgXcQ'), '', 'adresse vidéo hors YouTube refusée');
+T::group('SMS L\'Africa Mobile : réglages dans l\'administration');
+$sms = '/admin/messagerie-paiement'; $tk2 = fn() => $admin->token($sms);
+$admin->post($sms . '/sms', ['_csrf' => $tk2(), 'sms_driver' => 'lam', 'sms_account_id' => 'compteLam', 'sms_password' => 'MotDePasseLam-9', 'sms_sender' => 'CleanUp', 'sms_api_url' => '']); \App\Core\Database::reset();
+$sv0 = fn(string $k) => \App\Core\Database::val('SELECT svalue FROM settings WHERE skey = ?', ['mk_' . $k]);
+T::ok($sv0('sms_driver') === 'lam' && $sv0('sms_account_id') === 'compteLam' && $sv0('sms_password') === 'MotDePasseLam-9', 'administration : mode L\'Africa Mobile, identifiant et mot de passe enregistrés');
+[, , $b] = $admin->get($sms); T::ok(str_contains($b, 'Africa Mobile') && str_contains($b, 'name="sms_account_id"') && str_contains($b, 'name="sms_password"') && !str_contains($b, 'MotDePasseLam-9'), 'page Messagerie et paiement : champs L\'Africa Mobile, mot de passe jamais réaffiché');
+$admin->post($sms . '/sms', ['_csrf' => $tk2(), 'sms_driver' => 'lam', 'sms_account_id' => 'compteLam', 'sms_password' => '', 'sms_sender' => '1Mauvais']); \App\Core\Database::reset();
+$sv = fn(string $k) => \App\Core\Database::val('SELECT svalue FROM settings WHERE skey = ?', ['mk_' . $k]);
+T::ok($sv('sms_sender') === 'CleanUp' && $sv('sms_password') === 'MotDePasseLam-9', 'expéditeur invalide refusé ; mot de passe laissé vide : valeur gardée');
+foreach (['sms_driver', 'sms_account_id', 'sms_password', 'sms_sender', 'sms_api_url'] as $k) setting_set('mk_' . $k, ''); \App\Core\Database::reset();
+
 T::group('Parcours client : suivi des étapes, entonnoir, Meta et Google');
 \App\Core\Database::reset(); \App\Core\Database::exec('DELETE FROM journey_events');
 $jc = new Client($port); $jt = fn() => $jc->token('/reserver');

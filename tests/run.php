@@ -551,6 +551,26 @@ T::throws(fn() => $ps->addFromClient(['id' => $bkN['id'], 'status' => 'pending']
 // ------------------------------------------------------------------ Catalogue de Dakar
 T::group('Catalogue de Dakar : chargement, prix du marché, réservation');
 $dkFile = sys_get_temp_dir() . '/dakar_' . getmypid() . '.db';
+T::group('SMS L\'Africa Mobile (LAM) : envoi XML, identifiants réglés dans l\'administration');
+use App\Services\Channels\SmsGateway;
+$x = SmsGateway::lamBody('cpt"<1>', 'p&ss\'w<d', 'CleanUp', '77 612 34 56', 'Bonjour <b>Awa</b> & merci "é"', 'CU1');
+$dom = new DOMDocument(); T::ok(@$dom->loadXML($x), 'corps XML bien formé même avec des caractères spéciaux dans le mot de passe et le message');
+T::ok(str_contains($x, '<to>+221776123456</to>') && str_contains($x, 'sender="CleanUp"') && str_contains($x, 'accountid="cpt&quot;&lt;1&gt;"'), 'numéro au format international, expéditeur et identifiant échappés');
+T::eq(SmsGateway::lamResult(200, '"12345666"'), '12345666', 'réponse 200 avec identifiant numérique : envoi accepté');
+T::throws(fn() => SmsGateway::lamResult(200, 'ERROR 12 bad password'), \RuntimeException::class, 'réponse non numérique : refusé avec le texte du fournisseur');
+T::throws(fn() => SmsGateway::lamResult(403, 'denied'), \RuntimeException::class, 'HTTP 403 : refusé');
+foreach (['sms_driver' => 'lam', 'sms_account_id' => 'monCompte', 'sms_password' => 'secret-lam-1', 'sms_sender' => 'CleanUp', 'sms_api_url' => ''] as $k => $v) setting_set('mk_' . $k, $v);
+$sent = []; SmsGateway::$transport = function (string $url, array $h, string $body) use (&$sent) { $sent[] = [$url, $h, $body]; return [200, '"987654"']; };
+SmsGateway::send('77 612 34 56', 'Rappel : demain 9h');
+T::ok(count($sent) === 1 && $sent[0][0] === 'https://lamsms.lafricamobile.com/api' && str_contains($sent[0][1][0], 'application/xml') && str_contains($sent[0][2], 'accountid="monCompte"') && str_contains($sent[0][2], 'password="secret-lam-1"') && str_contains($sent[0][2], 'Rappel : demain 9h'), 'envoi : adresse par défaut de L\'Africa Mobile, XML avec les identifiants saisis dans l\'administration');
+setting_set('mk_sms_password', ''); putenv('SMS_PASSWORD=depuis-env'); $sent = []; SmsGateway::send('776123456', 'x');
+T::ok(str_contains($sent[0][2], 'password="depuis-env"'), 'sans mot de passe saisi : valeur de repli SMS_PASSWORD du .env'); putenv('SMS_PASSWORD');
+setting_set('mk_sms_password', ''); T::throws(fn() => SmsGateway::send('776123456', 'x'), \RuntimeException::class, 'mot de passe absent : erreur claire, rien n\'est envoyé');
+setting_set('mk_sms_password', 'secret-lam-1'); setting_set('mk_sms_sender', '1Bad'); T::throws(fn() => SmsGateway::send('776123456', 'x'), \RuntimeException::class, 'expéditeur commençant par un chiffre : refusé');
+setting_set('mk_sms_sender', 'CleanUp'); setting_set('mk_sms_api_url', 'http://pas-https.example'); T::throws(fn() => SmsGateway::send('776123456', 'x'), \RuntimeException::class, 'adresse d\'API non https : refusée');
+SmsGateway::$transport = null; foreach (['sms_driver', 'sms_account_id', 'sms_password', 'sms_sender', 'sms_api_url'] as $k) setting_set('mk_' . $k, '');
+T::ok(\App\Services\ChannelConfig::invalid('sms_sender', 'text', '1Bad', null) !== null && \App\Services\ChannelConfig::invalid('sms_sender', 'text', 'CleanUp', null) === null, 'validation du nom d\'expéditeur dans l\'administration');
+
 T::group('Adresse publique du site : jamais « localhost » en production');
 $prevUrl = getenv('APP_URL'); $prevHost = $_SERVER['HTTP_HOST'] ?? null; $prevHttps = $_SERVER['HTTPS'] ?? null;
 putenv('APP_URL=http://localhost:8000'); $_SERVER['HTTP_HOST'] = 'cleanup.danov.sn'; $_SERVER['HTTPS'] = 'on';

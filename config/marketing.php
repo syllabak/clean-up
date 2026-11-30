@@ -22,11 +22,13 @@ return [
         'test' => 'email',
     ],
     'sms' => [
-        'title' => 'SMS', 'intro' => "Tout fournisseur qui propose une API HTTP (envoi par POST JSON) : Orange, Twilio, Infobip, Africa's Talking, etc.",
+        'title' => 'SMS', 'intro' => "Deux possibilités : L'Africa Mobile (LAM SMS), prêt à l'emploi (identifiant, mot de passe, expéditeur), ou tout autre fournisseur qui propose une API HTTP (envoi par POST JSON) : Orange, Twilio, Infobip, Africa's Talking, etc.",
         'fields' => [
-            'sms_driver' => ['Mode d\'envoi', 'select', '', ['' => 'Défaut du serveur (.env)', 'log' => 'Test : écrit dans un journal, n\'envoie rien', 'http' => 'API HTTP du fournisseur']],
-            'sms_api_url' => ['Adresse de l\'API (https://…)', 'text'], 'sms_token' => ['Jeton / clé d\'API', 'secret', 'Envoyé en « Authorization: Bearer ».'],
-            'sms_sender' => ['Nom d\'expéditeur', 'text', '11 caractères maximum chez la plupart des opérateurs.'],
+            'sms_driver' => ['Mode d\'envoi', 'select', '', ['' => 'Défaut du serveur (.env)', 'log' => 'Test : écrit dans un journal, n\'envoie rien', 'lam' => 'L\'Africa Mobile (LAM SMS)', 'http' => 'Autre fournisseur : API HTTP en JSON']],
+            'sms_account_id' => ['Identifiant du compte (L\'Africa Mobile)', 'text', 'Le « accountid » donné par L\'Africa Mobile. Utilisé seulement avec le mode L\'Africa Mobile.'],
+            'sms_password' => ['Mot de passe du compte (L\'Africa Mobile)', 'secret', 'Jamais réaffiché une fois enregistré ; laissez vide pour garder la valeur actuelle.'],
+            'sms_api_url' => ['Adresse de l\'API (https://…)', 'text', 'L\'Africa Mobile : https://lamsms.lafricamobile.com/api (valeur par défaut si vide).'], 'sms_token' => ['Jeton / clé d\'API', 'secret', 'Envoyé en « Authorization: Bearer ».'],
+            'sms_sender' => ['Nom d\'expéditeur', 'text', '11 caractères maximum, ne doit pas commencer par un chiffre (ex. CleanUp).'],
             'sms_inbound_token' => ['Jeton des réponses entrantes', 'secret', 'Mot de passe long que votre fournisseur envoie avec chaque SMS reçu (en-tête X-Webhook-Token ou ?token=).'],
             'sms_body_template' => ['Corps JSON envoyé', 'textarea', 'Variables : {to} {message} {sender}. Ex. {"to":"{to}","from":"{sender}","text":"{message}"}'],
         ],
