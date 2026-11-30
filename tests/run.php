@@ -551,6 +551,19 @@ T::throws(fn() => $ps->addFromClient(['id' => $bkN['id'], 'status' => 'pending']
 // ------------------------------------------------------------------ Catalogue de Dakar
 T::group('Catalogue de Dakar : chargement, prix du marché, réservation');
 $dkFile = sys_get_temp_dir() . '/dakar_' . getmypid() . '.db';
+T::group('Adresse publique du site : jamais « localhost » en production');
+$prevUrl = getenv('APP_URL'); $prevHost = $_SERVER['HTTP_HOST'] ?? null; $prevHttps = $_SERVER['HTTPS'] ?? null;
+putenv('APP_URL=http://localhost:8000'); $_SERVER['HTTP_HOST'] = 'cleanup.danov.sn'; $_SERVER['HTTPS'] = 'on';
+T::eq(app_origin(), 'https://cleanup.danov.sn', 'APP_URL local mais site visité sous un vrai domaine : adresse de la requête');
+T::eq(url('/webhooks/paytech'), 'https://cleanup.danov.sn/webhooks/paytech', 'adresses de webhook construites sur le vrai domaine');
+putenv('APP_URL=https://exemple.sn'); T::eq(app_origin(), 'https://exemple.sn', 'APP_URL réel : conservé tel quel');
+putenv('APP_URL=http://localhost:8000'); $_SERVER['HTTP_HOST'] = 'localhost:8000'; unset($_SERVER['HTTPS']);
+T::eq(app_origin(), 'http://localhost:8000', 'développement local : inchangé');
+$_SERVER['HTTP_HOST'] = 'evil.com/x"<script>'; T::eq(app_origin(), 'http://localhost:8000', 'nom d\'hôte suspect ignoré');
+if ($prevUrl === false) putenv('APP_URL'); else putenv('APP_URL=' . $prevUrl);
+if ($prevHost !== null) $_SERVER['HTTP_HOST'] = $prevHost; else unset($_SERVER['HTTP_HOST']);
+if ($prevHttps !== null) $_SERVER['HTTPS'] = $prevHttps;
+
 DB::reset(); foreach (['', '-wal', '-shm'] as $sfx) @unlink($dkFile . $sfx);
 putenv('DB_DRIVER=sqlite'); putenv('DB_SQLITE_PATH=' . $dkFile); $GLOBALS['__settings_dirty'] = true;
 \App\Core\Migrator::run();
@@ -646,7 +659,7 @@ DB::exec('UPDATE subscriptions SET start_time = ? WHERE id = ?', ['09:00', (int)
 
 // Pause, reprise, résiliation
 $open = fn() => (int) DB::val("SELECT COUNT(*) FROM bookings WHERE subscription_id = ? AND status IN ('pending','confirmed') AND scheduled_date >= ?", [(int) $sub['id'], date('Y-m-d', strtotime('+1 day'))]);
-T::ok($open() >= 2, 'avant la pause : des passages à venir');
+T::ok($open() >= 1, 'avant la pause : des passages à venir');   // >= 1 : selon le jour et l'heure du test, le passage de demain peut être sous le délai minimum de réservation
 $logsBefore = (int) DB::val('SELECT COUNT(*) FROM notification_logs');
 $sb->pause((int) $sub['id'], null, 'client', null);
 T::eq([$open(), DB::val('SELECT status FROM subscriptions WHERE id = ?', [(int) $sub['id']])], [0, 'paused'], 'pause : les passages à venir sont annulés');
@@ -654,7 +667,7 @@ T::eq((int) DB::val('SELECT COUNT(*) FROM notification_logs'), $logsBefore, 'pau
 T::eq($sb->generate((int) $sub['id']), ['booked' => 0, 'unavailable' => 0], 'en pause : rien n\'est généré');
 T::throws(fn() => $sb->pause((int) $sub['id'], null, 'client', null), \RuntimeException::class, 'pause d\'un abonnement déjà en pause : refusée');
 $r = $sb->resume((int) $sub['id'], null);
-T::ok($r['booked'] >= 2 && $open() >= 2, 'reprise : les passages sont de nouveau planifiés');
+T::ok($r['booked'] >= 1 && $open() >= 1, 'reprise : les passages sont de nouveau planifiés');
 DB::exec('UPDATE subscriptions SET status = ?, paused_until = ? WHERE id = ?', ['paused', date('Y-m-d'), (int) $sub['id']]);
 $auto = $sb->generateAll();
 T::ok(DB::val('SELECT status FROM subscriptions WHERE id = ?', [(int) $sub['id']]) === 'active' && $auto['subscriptions'] >= 1, 'tâche planifiée : une pause arrivée à échéance reprend toute seule');

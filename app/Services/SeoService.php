@@ -22,7 +22,7 @@ final class SeoService
 
     public static function origin(): string
     {
-        $u = rtrim((string) Env::get('APP_URL', ''), '/');
+        $u = app_origin();
         return $u !== '' ? $u : (Request::isHttps() ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost');
     }
 
@@ -146,7 +146,7 @@ final class SeoService
         $g = TrackingService::google();
         $https = str_starts_with(self::origin(), 'https://');
         return [
-            ['Site en https', $https, $https ? self::origin() : 'APP_URL du fichier .env doit commencer par https:// (Google favorise le https).'],
+            ['Adresse du site (APP_URL)', !str_contains((string) Env::get('APP_URL', ''), 'localhost') && str_starts_with((string) Env::get('APP_URL', ''), 'https://'), str_contains((string) Env::get('APP_URL', ''), 'localhost') ? 'APP_URL vaut encore « ' . Env::get('APP_URL', '') . ' » dans le fichier .env : mettez l\'adresse réelle (https://votre-domaine). En attendant, le site utilise l\'adresse de la page visitée.' : (str_starts_with((string) Env::get('APP_URL', ''), 'https://') ? self::origin() : 'APP_URL du fichier .env doit commencer par https:// (Google favorise le https).')],
             ['Plan du site (sitemap.xml)', true, self::origin() . '/sitemap.xml : à déclarer dans Google Search Console et Bing Webmaster.'],
             ['Google Search Console', trim((string) setting('seo_google_verification', '')) !== '', 'Code de vérification à saisir ci-dessous (balise HTML).'],
             ['Bing Webmaster Tools', trim((string) setting('seo_bing_verification', '')) !== '', 'Code de vérification à saisir ci-dessous (balise HTML).'],
