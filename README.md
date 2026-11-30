@@ -207,3 +207,7 @@ Administration → Configuration → Référencement : codes de vérification Go
 ## Parcours client, pixel Meta et Google Analytics
 
 Administration → Marketing → Parcours client : entonnoir de réservation (page ouverte, service, options, quartier, créneau, coordonnées, confirmation), pertes à chaque étape, origine des réservations (utm_source, Facebook, Google), appareil. Mesure interne anonyme (migration 020, conservée 180 jours, purge par /cron/run). Les mêmes étapes partent vers le pixel Meta (ViewContent, CustomizeProduct, FindLocation, Schedule, InitiateCheckout, Contact, AddPaymentInfo, Lead + API Conversions côté serveur) et Google Analytics 4 après accord du visiteur. Identifiants du pixel et de GA4 : Marketing → Canaux. Après mise à jour : php bin/migrate.php (ou le bouton du bandeau jaune).
+
+## Connexion Claude (MCP)
+
+Administration → Configuration → Connexion Claude (MCP) : active un serveur MCP (POST /mcp, JSON-RPC, jeton Bearer, seule l empreinte SHA-256 est stockée) qui laisse Claude consulter l activité : résumé, réservations, détail, planning, services et prix, parcours client, canaux d acquisition, abonnements, état du référencement. **Lecture seule** et **aucune donnée personnelle de client**. Dans Claude : Paramètres → Connecteurs → connecteur personnalisé, adresse https://votre-domaine/mcp, jeton Bearer. Retirer l accès invalide le jeton immédiatement.
