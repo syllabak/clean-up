@@ -203,3 +203,7 @@ Administration → Configuration → Apparence : thème (5 palettes prêtes ou c
 ## Référencement, Google Analytics et YouTube
 
 Administration → Configuration → Référencement : codes de vérification Google Search Console et Bing Webmaster (la balise entière peut être collée), description du site, image de partage, chaîne YouTube, vidéo d accueil (chargée au clic, sans cookie avant), réseaux sociaux. Le site publie tout seul adresse canonique, Open Graph, Twitter Cards et données structurées JSON-LD (entreprise locale, service avec prix, questions fréquentes, vidéo), ainsi que /robots.txt et /sitemap.xml. Google Analytics 4 se règle dans Marketing → Canaux → Google (identifiant G-XXXXXXXXXX), chargé après accord du visiteur.
+
+## Parcours client, pixel Meta et Google Analytics
+
+Administration → Marketing → Parcours client : entonnoir de réservation (page ouverte, service, options, quartier, créneau, coordonnées, confirmation), pertes à chaque étape, origine des réservations (utm_source, Facebook, Google), appareil. Mesure interne anonyme (migration 020, conservée 180 jours, purge par /cron/run). Les mêmes étapes partent vers le pixel Meta (ViewContent, CustomizeProduct, FindLocation, Schedule, InitiateCheckout, Contact, AddPaymentInfo, Lead + API Conversions côté serveur) et Google Analytics 4 après accord du visiteur. Identifiants du pixel et de GA4 : Marketing → Canaux. Après mise à jour : php bin/migrate.php (ou le bouton du bandeau jaune).

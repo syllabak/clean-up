@@ -48,6 +48,7 @@ final class RecruitmentController extends Controller
                 if ($to) \App\Services\Channels\Mailer::send($to, 'Nouvelle candidature — ' . Request::str('name'), Request::str('name') . ' · ' . $phone . "\nCompétences : " . implode(', ', array_map(fn($k) => self::SKILLS[$k], $skills)));
             } catch (\Throwable $e) { error_log('Recrutement mail: ' . $e->getMessage()); }
         }
+        \App\Services\JourneyService::record('job_application');
         redirect('/recrutement/merci');
     }
 

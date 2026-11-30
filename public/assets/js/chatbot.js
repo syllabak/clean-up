@@ -420,6 +420,7 @@
   if (window.visualViewport) { window.visualViewport.addEventListener('resize', fit); window.visualViewport.addEventListener('scroll', fit); }
   input.addEventListener('focus', function () { setTimeout(fit, 250); });
   async function open() {
+    if (window.CuTrack) CuTrack('chatbot_open');
     panel.hidden = false; launch.setAttribute('aria-expanded', 'true'); launch.classList.add('open'); fit();
     if (!started) {
       started = true;

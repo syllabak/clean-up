@@ -39,6 +39,7 @@
   // ---------------------------------------------------------------- Navigation
   function go(p) {
     S.step = p; showError('');
+    if (window.CuTrack) { if (p === 1) CuTrack('options_set', { id: S.svc && S.svc.id, name: S.svc && S.svc.name }); if (p === 2) CuTrack('contact_step', { id: S.svc && S.svc.id, name: S.svc && S.svc.name }); }
     document.querySelectorAll('.wiz-step').forEach(function (sec) { sec.classList.toggle('active', PAGES[p].indexOf(+sec.dataset.step) !== -1); });
     var pr = $('progress'); pr.innerHTML = '';
     TITLES.forEach(function (t, i) { pr.appendChild(el('li', { class: i < p ? 'done' : i === p ? 'cur' : '', text: (i + 1) + '. ' + t })); });
@@ -87,6 +88,7 @@
   }
   function selectService(s) {
     if (S.svc && S.svc.id === s.id) return;
+    if (window.CuTrack) CuTrack('service_selected', { id: s.id, name: s.name });
     $('sec-service').classList.add('picked-done'); S.svc = s; S.formula = null; S.fields = {}; S.options = []; S.quote = null; S.date = S.slot = null;
     api('/api/services/' + s.id + '/form').then(function (r) { if (!r.ok) return showError('Service indisponible.'); S.def = r.data;
       if (PREFORMULA && r.data.formulas.some(function (f) { return f.id === PREFORMULA; })) { S.formula = PREFORMULA; }
@@ -242,6 +244,7 @@
     S.date = S.slot = null;
     if (!h) { S.hood = null; $('hood-info').textContent = ''; updateSide(); return; }
     S.hood = { id: h.id, name: h.name, fee: h.travel_fee };
+    if (window.CuTrack) CuTrack('location_set', { id: S.svc && S.svc.id, name: S.svc && S.svc.name });
     var info = 'Frais de déplacement : ' + (h.travel_fee ? money(h.travel_fee) : 'offerts') + '.';
     if (h.days) info += ' Nous intervenons ici : ' + h.days + '.';
     if (h.conditions) info += ' ' + h.conditions;
@@ -297,7 +300,7 @@
       r.data.slots.forEach(function (s) {
         var b = el('button', { type: 'button', class: 'slot-btn' + (s.recommended ? ' reco' : '') + (S.slot === s.start ? ' sel' : ''), title: s.recommended ? 'Notre équipe est déjà dans votre quartier ce jour-là' : '', text: s.start });
         b.addEventListener('click', function () {
-          S.slot = s.start; box.querySelectorAll('.slot-btn').forEach(function (x) { x.classList.remove('sel'); }); b.classList.add('sel'); updateSide(); showError('');
+          S.slot = s.start; if (window.CuTrack) CuTrack('slot_selected', { id: S.svc && S.svc.id, name: S.svc && S.svc.name }); box.querySelectorAll('.slot-btn').forEach(function (x) { x.classList.remove('sel'); }); b.classList.add('sel'); updateSide(); showError('');
         });
         box.appendChild(b);
       });
@@ -362,4 +365,5 @@
   var pre = SERVICES.filter(function (s) { return s.slug === root.dataset.preselect; })[0];
   if (pre) { selectService(pre); renderServices(); }
   go(0);
+  if (window.CuTrack) CuTrack('booking_opened');
 })();

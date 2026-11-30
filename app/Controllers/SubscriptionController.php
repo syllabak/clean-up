@@ -40,6 +40,7 @@ final class SubscriptionController extends Controller
             $this->withOld(); Session::flash('errors', $e->errors); redirect('/abonnements/' . (int) $plan['id']);
         }
         $this->ok('Votre demande est bien reçue. Nous vous rappelons très vite pour la confirmer.');
+        \App\Services\JourneyService::record('subscription_request');
         redirect('/abonnement/' . $sub['track_token']);
     }
 
