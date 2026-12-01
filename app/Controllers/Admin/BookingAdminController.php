@@ -60,6 +60,19 @@ final class BookingAdminController extends Controller
         redirect('/admin/reservations/' . (int) $id);
     }
 
+    /** Renvoie la notification d'état au client par tous les canaux (email et SMS), en forçant. */
+    public function resend(string $id): void
+    {
+        $b = (new \App\Repositories\BookingRepository())->find((int) $id) ?? abort(404);
+        $event = match ($b['status']) { 'confirmed' => 'booking.confirmed', 'cancelled' => 'booking.cancelled', default => 'booking.created' };
+        $r = (new \App\Services\NotificationService())->resendForced((int) $id, $event);
+        \App\Core\Audit::log('booking.notification.resend', 'booking', (int) $id, ['event' => $event, 'email' => $r['email'], 'sms' => $r['sms']], Auth::id());
+        $sent = array_keys(array_filter($r));
+        if ($sent) $this->ok('Notification renvoyée au client par ' . implode(' et ', array_map(fn($c) => $c === 'sms' ? 'SMS' : 'email', $sent)) . '.');
+        else $this->err('Aucun canal disponible : le client n\'a ni email valide ni téléphone, ou les modèles sont désactivés.');
+        redirect('/admin/reservations/' . (int) $id);
+    }
+
     public function assign(string $id): void
     {
         try {

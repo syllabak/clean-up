@@ -198,6 +198,7 @@ T::eq((int) DB::val('SELECT COUNT(*) FROM route_stops WHERE route_plan_id = ?', 
 // ------------------------------------------------------------------ Notifications
 T::group('Notifications : journal, pannes, reprises');
 fresh_db($dbFile);
+setting_set('notif_force_important', '0');   // ce groupe vérifie le mode « un seul canal » ; la notification forcée a son propre groupe plus bas
 $svcB = new BookingService();
 $mon = next_dow(1);
 $svcB->create(wash_input($mon, '08:00', 'Unité 15', ['email' => 'client@example.com']));
@@ -551,12 +552,43 @@ T::throws(fn() => $ps->addFromClient(['id' => $bkN['id'], 'status' => 'pending']
 // ------------------------------------------------------------------ Catalogue de Dakar
 T::group('Catalogue de Dakar : chargement, prix du marché, réservation');
 $dkFile = sys_get_temp_dir() . '/dakar_' . getmypid() . '.db';
+T::group('Notification forcée, délivrabilité des emails');
+fresh_db($dbFile); $svcF = new BookingService(); $nsF = new NotificationService(); $monF = next_dow(1);
+T::ok(NotificationService::forceImportant() && NotificationService::isForced('booking.created') && !NotificationService::isForced('booking.assigned'), 'notification forcée activée par défaut, limitée aux événements importants');
+$bf = $svcF->create(wash_input($monF, '08:00', 'Unité 15', ['phone' => '77 333 33 33', 'email' => 'forcee@example.com']));
+$ch = array_map(fn($l) => $l['audience'] . ':' . $l['channel'], DB::all('SELECT channel, audience FROM notification_logs WHERE booking_id = ? ORDER BY id', [$bf['id']]));
+T::ok(in_array('client:email', $ch, true) && in_array('client:sms', $ch, true), 'réservation reçue : le client reçoit un email ET un SMS (' . implode(', ', $ch) . ')');
+$before = (int) DB::val("SELECT COUNT(*) FROM notification_logs WHERE booking_id = ? AND audience = 'client'", [$bf['id']]);
+$r = $nsF->resendForced((int) $bf['id'], 'booking.created');
+T::ok($r['email'] && $r['sms'] && (int) DB::val("SELECT COUNT(*) FROM notification_logs WHERE booking_id = ? AND audience = 'client'", [$bf['id']]) === $before + 2, 'renvoi forcé : email et SMS repartent même si un envoi a déjà eu lieu');
+$bs = $svcB->create(wash_input($monF, '15:00', 'Unité 15', ['phone' => '77 444 44 44', 'email' => '']));
+T::ok(!DB::val("SELECT id FROM notification_logs WHERE booking_id = ? AND channel = 'email' AND audience = 'client'", [$bs['id']]) && DB::val("SELECT id FROM notification_logs WHERE booking_id = ? AND channel = 'sms' AND audience = 'client'", [$bs['id']]), 'sans email : le client reçoit au moins le SMS');
+setting_set('notif_force_important', '0'); T::ok(!NotificationService::isForced('booking.created'), 'réglage désactivé : retour au canal unique'); setting_set('notif_force_important', '1');
+DB::insert('notification_logs', ['company_id' => 1, 'event' => 'booking.created', 'audience' => 'client', 'channel' => 'sms', 'recipient' => '221700000000', 'subject' => null, 'content' => 'x', 'booking_id' => $bf['id'], 'status' => 'failed', 'attempts' => 4, 'error' => 'panne', 'created_at' => now(), 'next_attempt_at' => null]);
+T::ok(NotificationService::undelivered() >= 1, 'message non remis (échec définitif) compté pour l\'alerte de l\'administration');
+use App\Services\DeliverabilityService as DS; use App\Services\Channels\Mailer;
+T::eq(DS::analyzeSpf([])[0], 'bad', 'SPF absent : signalé'); T::eq(DS::analyzeSpf(['v=spf1 include:_spf.google.com ~all'])[0], 'ok', 'SPF correct : accepté');
+T::eq(DS::analyzeSpf(['v=spf1 include:a.com ~all', 'v=spf1 include:b.com ~all'])[0], 'bad', 'deux SPF : signalé'); T::eq(DS::analyzeSpf(['v=spf1 include:a.com'])[0], 'warn', 'SPF sans « all » : avertissement');
+T::eq(DS::analyzeDmarc([])[0], 'bad', 'DMARC absent : signalé'); T::eq(DS::analyzeDmarc(['v=DMARC1; p=none; rua=mailto:a@b.sn'])[0], 'ok', 'DMARC présent : accepté');
+T::eq(DS::analyzeDkim([], '')[0], 'warn', 'DKIM sans sélecteur : à renseigner'); T::eq(DS::analyzeDkim(['v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC'], 'default')[0], 'ok', 'DKIM trouvé'); T::eq(DS::analyzeDkim([], 'default')[0], 'bad', 'DKIM absent : signalé');
+T::ok(count(DS::lintTemplate('GRATUIT !!! CLIQUEZ ICI', 'Gagnez maintenant http://a.com http://b.com http://c.com http://d.com')) >= 4, 'modèle typique des indésirables : plusieurs alertes');
+T::eq(DS::lintTemplate('Votre réservation CU-123 est confirmée', "Bonjour Awa,\n\nVotre rendez-vous est confirmé pour demain à 9 h.\n\nL'équipe Clean Up"), [], 'modèle sobre : aucune alerte');
+$h = Mailer::htmlVersion("Bonjour <b>Awa</b>\n\nSuivi : https://cleanup.danov.sn/suivi/CU-1");
+T::ok(!str_contains($h, '<b>Awa</b>') && str_contains($h, '&lt;b&gt;') && str_contains($h, '<a href="https://cleanup.danov.sn/suivi/CU-1">') && str_contains($h, '<p'), 'version HTML : texte échappé, lien cliquable, paragraphes');
+setting_set('mk_email_from_address', 'contact@cleanup.danov.sn'); T::eq(Mailer::fromDomain(), 'cleanup.danov.sn', 'identifiants du message alignés sur le domaine de l\'expéditeur'); setting_set('mk_email_from_address', '');
+
 T::group('SMS L\'Africa Mobile (LAM) : envoi XML, identifiants réglés dans l\'administration');
 use App\Services\Channels\SmsGateway;
 $x = SmsGateway::lamBody('cpt"<1>', 'p&ss\'w<d', 'CleanUp', '77 612 34 56', 'Bonjour <b>Awa</b> & merci "é"', 'CU1');
 $dom = new DOMDocument(); T::ok(@$dom->loadXML($x), 'corps XML bien formé même avec des caractères spéciaux dans le mot de passe et le message');
 T::ok(str_contains($x, '<to>+221776123456</to>') && str_contains($x, 'sender="CleanUp"') && str_contains($x, 'accountid="cpt&quot;&lt;1&gt;"'), 'numéro au format international, expéditeur et identifiant échappés');
 T::eq(SmsGateway::lamResult(200, '"12345666"'), '12345666', 'réponse 200 avec identifiant numérique : envoi accepté');
+T::eq(SmsGateway::lamResult(200, '6b0e944c768b5'), '6b0e944c768b5', 'identifiant d\'envoi alphanumérique (réponse réelle de LAM) : envoi accepté');
+T::throws(fn() => SmsGateway::lamResult(200, 'ERROR'), \RuntimeException::class, 'mot « ERROR » seul : refusé, ce n\'est pas un identifiant');
+T::throws(fn() => SmsGateway::lamResult(200, ''), \RuntimeException::class, 'réponse vide : refusée');
+T::eq(SmsGateway::lamResult(401, 'Duplicate SMS !'), 'doublon', '« Duplicate SMS ! » : message identique déjà accepté, traité comme envoyé (pas une erreur d\'identifiants)');
+T::throws(fn() => SmsGateway::lamResult(401, 'Bad login'), \RuntimeException::class, 'HTTP 401 avec un autre texte : refus d\'identifiants');
+try { SmsGateway::lamResult(401, 'Bad login'); } catch (\RuntimeException $e) { T::ok(str_contains($e->getMessage(), 'identifiant'), 'refus d\'identifiants : conseil adapté'); }
 T::throws(fn() => SmsGateway::lamResult(200, 'ERROR 12 bad password'), \RuntimeException::class, 'réponse non numérique : refusé avec le texte du fournisseur');
 T::throws(fn() => SmsGateway::lamResult(403, 'denied'), \RuntimeException::class, 'HTTP 403 : refusé');
 foreach (['sms_driver' => 'lam', 'sms_account_id' => 'monCompte', 'sms_password' => 'secret-lam-1', 'sms_sender' => 'CleanUp', 'sms_api_url' => ''] as $k => $v) setting_set('mk_' . $k, $v);

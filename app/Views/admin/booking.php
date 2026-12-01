@@ -24,7 +24,10 @@ $final = in_array($b['status'], ['completed', 'cancelled'], true);
     <div class="panel"><h2>Client</h2>
       <p class="mb-1 fs-5"><strong><?= e($b['customer_first_name'] . ' ' . $b['customer_last_name']) ?></strong></p>
       <p class="mb-2"><a href="tel:+<?= e($b['customer_phone']) ?>"><?= e(phone_fmt($b['customer_phone'])) ?></a><?= $b['customer_email'] ? ' · <a href="mailto:' . e($b['customer_email']) . '">' . e($b['customer_email']) . '</a>' : '' ?></p>
-      <p class="mb-0"><?= contact_buttons($b['customer_phone'], booking_message($b)) ?></p>
+      <p class="mb-2"><?= contact_buttons($b['customer_phone'], booking_message($b)) ?></p>
+      <?php if (\App\Core\Auth::can('bookings.manage') && $b['status'] !== 'cancelled'): ?><form method="post" action="/admin/reservations/<?= (int) $b['id'] ?>/renvoyer" class="d-flex flex-wrap gap-2 align-items-center"><?= csrf_field() ?>
+        <button class="btn btn-sm btn-outline-primary" data-confirm="Renvoyer la confirmation au client par email ET par SMS ?">Renvoyer la notification (email + SMS)</button>
+        <span class="small text-muted">Si le client dit ne rien avoir reçu, ou si l'email est parti dans les indésirables.</span></form><?php endif ?>
     </div>
 
     <div class="panel"><h2>Intervention</h2>

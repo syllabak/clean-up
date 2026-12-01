@@ -53,7 +53,7 @@ final class IntegrationsController extends Controller
         $to = Request::str('to');
         $name = (string) setting('company_name', 'Clean Up');
         try {
-            (new MarketingService())->sendDirect($section, $to, "Test d'envoi $name : si vous lisez ce message, le canal fonctionne.", "Test d'envoi $name", ['{client}' => 'Test', '{entreprise}' => $name]);
+            (new MarketingService())->sendDirect($section, $to, "Test d'envoi $name : si vous lisez ce message, le canal fonctionne. (" . date('H:i:s') . ')', "Test d'envoi $name", ['{client}' => 'Test', '{entreprise}' => $name]);
         } catch (\Throwable $e) { $this->err('Échec du test : ' . $e->getMessage()); redirect(self::BASE . '#' . $section); }
         $driver = $section === 'email' ? ChannelConfig::get('email_driver', 'MAIL_DRIVER', 'log') : ChannelConfig::get('sms_driver', 'SMS_DRIVER', 'log');
         $this->ok('Test envoyé à ' . $to . '.' . ($driver === 'log' ? " Le mode est « test » : le message est écrit dans storage/logs et rien n'est réellement parti." : ''));
