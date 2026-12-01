@@ -78,7 +78,7 @@ final class MarketingController extends Controller
         $to = Request::str('to');
         $name = (string) setting('company_name', 'Clean Up');
         try {
-            $link = (new MarketingService())->sendDirect($section, $to, "Test d'envoi $name : si vous lisez ce message, le canal fonctionne.", "Test d'envoi $name", ['{client}' => 'Test', '{entreprise}' => $name]);
+            $link = (new MarketingService())->sendDirect($section, $to, "Test d'envoi $name : si vous lisez ce message, le canal fonctionne. (" . date('H:i:s') . ')', "Test d'envoi $name", ['{client}' => 'Test', '{entreprise}' => $name]);
         } catch (\Throwable $e) {
             $this->err('Échec du test : ' . $e->getMessage()); redirect('/admin/marketing/canaux#' . $section);
         }

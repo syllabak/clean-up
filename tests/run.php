@@ -560,6 +560,9 @@ T::eq(SmsGateway::lamResult(200, '"12345666"'), '12345666', 'réponse 200 avec i
 T::eq(SmsGateway::lamResult(200, '6b0e944c768b5'), '6b0e944c768b5', 'identifiant d\'envoi alphanumérique (réponse réelle de LAM) : envoi accepté');
 T::throws(fn() => SmsGateway::lamResult(200, 'ERROR'), \RuntimeException::class, 'mot « ERROR » seul : refusé, ce n\'est pas un identifiant');
 T::throws(fn() => SmsGateway::lamResult(200, ''), \RuntimeException::class, 'réponse vide : refusée');
+T::eq(SmsGateway::lamResult(401, 'Duplicate SMS !'), 'doublon', '« Duplicate SMS ! » : message identique déjà accepté, traité comme envoyé (pas une erreur d\'identifiants)');
+T::throws(fn() => SmsGateway::lamResult(401, 'Bad login'), \RuntimeException::class, 'HTTP 401 avec un autre texte : refus d\'identifiants');
+try { SmsGateway::lamResult(401, 'Bad login'); } catch (\RuntimeException $e) { T::ok(str_contains($e->getMessage(), 'identifiant'), 'refus d\'identifiants : conseil adapté'); }
 T::throws(fn() => SmsGateway::lamResult(200, 'ERROR 12 bad password'), \RuntimeException::class, 'réponse non numérique : refusé avec le texte du fournisseur');
 T::throws(fn() => SmsGateway::lamResult(403, 'denied'), \RuntimeException::class, 'HTTP 403 : refusé');
 foreach (['sms_driver' => 'lam', 'sms_account_id' => 'monCompte', 'sms_password' => 'secret-lam-1', 'sms_sender' => 'CleanUp', 'sms_api_url' => ''] as $k => $v) setting_set('mk_' . $k, $v);

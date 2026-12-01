@@ -32,8 +32,11 @@ final class SmsGateway
     public static function lamResult(int $status, string $body): string
     {
         $b = trim($body, " \t\r\n\"");
+        // « Duplicate SMS ! » : L'Africa Mobile refuse un message identique envoyé au même numéro à court intervalle. Ce n'est pas un problème d'identifiants,
+        // et cela prouve qu'un premier envoi identique a bien été accepté : on le traite comme déjà envoyé (sinon les relances renverraient en boucle).
+        if (preg_match('/duplicate/i', $b)) return 'doublon';
         if ($status >= 200 && $status < 300 && preg_match('/^[A-Za-z0-9_\-]{4,64}$/', $b) && !preg_match('/^(err|erreur|error|ko|fail|failed|invalid|denied|unauthori[sz]ed|forbidden|bad|no)/i', $b)) return $b;
-        $hint = $status === 401 || $status === 403 ? ' Identifiant ou mot de passe refusé.' : '';
+        $hint = ($status === 401 || $status === 403) && !preg_match('/duplicate/i', $b) ? ' Vérifiez l\'identifiant et le mot de passe du compte, et que l\'adresse de votre serveur est autorisée chez L\'Africa Mobile.' : '';
         throw new \RuntimeException("L'Africa Mobile a refusé l'envoi (HTTP $status" . ($b !== '' ? ' : ' . mb_substr(preg_replace('/\s+/', ' ', strip_tags($b)), 0, 160) : '') . ').' . $hint);
     }
 
