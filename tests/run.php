@@ -557,6 +557,9 @@ $x = SmsGateway::lamBody('cpt"<1>', 'p&ss\'w<d', 'CleanUp', '77 612 34 56', 'Bon
 $dom = new DOMDocument(); T::ok(@$dom->loadXML($x), 'corps XML bien formé même avec des caractères spéciaux dans le mot de passe et le message');
 T::ok(str_contains($x, '<to>+221776123456</to>') && str_contains($x, 'sender="CleanUp"') && str_contains($x, 'accountid="cpt&quot;&lt;1&gt;"'), 'numéro au format international, expéditeur et identifiant échappés');
 T::eq(SmsGateway::lamResult(200, '"12345666"'), '12345666', 'réponse 200 avec identifiant numérique : envoi accepté');
+T::eq(SmsGateway::lamResult(200, '6b0e944c768b5'), '6b0e944c768b5', 'identifiant d\'envoi alphanumérique (réponse réelle de LAM) : envoi accepté');
+T::throws(fn() => SmsGateway::lamResult(200, 'ERROR'), \RuntimeException::class, 'mot « ERROR » seul : refusé, ce n\'est pas un identifiant');
+T::throws(fn() => SmsGateway::lamResult(200, ''), \RuntimeException::class, 'réponse vide : refusée');
 T::throws(fn() => SmsGateway::lamResult(200, 'ERROR 12 bad password'), \RuntimeException::class, 'réponse non numérique : refusé avec le texte du fournisseur');
 T::throws(fn() => SmsGateway::lamResult(403, 'denied'), \RuntimeException::class, 'HTTP 403 : refusé');
 foreach (['sms_driver' => 'lam', 'sms_account_id' => 'monCompte', 'sms_password' => 'secret-lam-1', 'sms_sender' => 'CleanUp', 'sms_api_url' => ''] as $k => $v) setting_set('mk_' . $k, $v);

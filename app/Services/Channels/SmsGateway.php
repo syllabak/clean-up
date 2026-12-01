@@ -25,11 +25,14 @@ final class SmsGateway
             . '<message><text>' . $x($message) . '</text><to>+' . $x(normalize_phone($to)) . '</to></message></push>';
     }
 
-    /** Réponse de L'Africa Mobile : un identifiant numérique d'envoi quand tout va bien ; sinon le texte renvoyé sert de diagnostic. */
+    /**
+     * Réponse de L'Africa Mobile : un identifiant d'envoi (une suite de lettres et de chiffres, ex. « 6b0e944c768b5 » ; la documentation montre un exemple numérique)
+     * quand tout va bien. Tout autre texte (espaces, message d'erreur, XML) est traité comme un refus et affiché tel quel pour le diagnostic.
+     */
     public static function lamResult(int $status, string $body): string
     {
         $b = trim($body, " \t\r\n\"");
-        if ($status >= 200 && $status < 300 && preg_match('/^\d+$/', $b)) return $b;
+        if ($status >= 200 && $status < 300 && preg_match('/^[A-Za-z0-9_\-]{4,64}$/', $b) && !preg_match('/^(err|erreur|error|ko|fail|failed|invalid|denied|unauthori[sz]ed|forbidden|bad|no)/i', $b)) return $b;
         $hint = $status === 401 || $status === 403 ? ' Identifiant ou mot de passe refusé.' : '';
         throw new \RuntimeException("L'Africa Mobile a refusé l'envoi (HTTP $status" . ($b !== '' ? ' : ' . mb_substr(preg_replace('/\s+/', ' ', strip_tags($b)), 0, 160) : '') . ').' . $hint);
     }
