@@ -777,6 +777,22 @@ $before = (int) \App\Core\Database::val('SELECT COUNT(*) FROM bookings'); $call(
 T::eq((int) \App\Core\Database::val('SELECT COUNT(*) FROM bookings'), $before, 'consultation : aucune écriture en base');
 $admin->post('/admin/connexion-claude/retirer', ['_csrf' => $admin->token('/admin/connexion-claude')]); \App\Core\Database::reset();
 [$s] = $rpc(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'], $tok); T::ok(in_array($s, [404, 401], true), 'accès retiré : l\'ancien jeton ne fonctionne plus');
+T::group('Notification forcée et délivrabilité : administration');
+[$s] = (new Client($port))->get('/admin/delivrabilite'); T::eq($s, 302, 'page Délivrabilité : réservée à l\'administrateur connecté');
+[$s, , $b] = $admin->get('/admin/delivrabilite'); T::ok($s === 200 && str_contains($b, 'Contrôles du domaine') && str_contains($b, 'Notification forcée') && str_contains($b, 'Relecture des modèles'), 'page Délivrabilité : domaine, notification forcée, modèles');
+[, , $b] = $admin->get('/admin/configuration'); T::ok(str_contains($b, '/admin/delivrabilite'), 'carte « Délivrabilité des emails » dans la configuration');
+[, , $b] = $admin->get('/admin/parametres'); T::ok(str_contains($b, 'notif_force_important') && str_contains($b, 'email ET par SMS'), 'réglage « Notification forcée » dans Paramètres');
+$bid = (int) \App\Core\Database::val("SELECT id FROM bookings WHERE status IN ('pending','confirmed') ORDER BY id DESC LIMIT 1");
+[, , $b] = $admin->get('/admin/reservations/' . $bid); T::ok(str_contains($b, '/renvoyer') && str_contains($b, 'Renvoyer la notification'), 'réservation : bouton « Renvoyer la notification (email + SMS) »');
+$nb = (int) \App\Core\Database::val('SELECT COUNT(*) FROM notification_logs');
+$admin->post('/admin/reservations/' . $bid . '/renvoyer', ['_csrf' => $admin->token('/admin/reservations/' . $bid)]); \App\Core\Database::reset();
+T::ok((int) \App\Core\Database::val('SELECT COUNT(*) FROM notification_logs') > $nb && (int) \App\Core\Database::val("SELECT COUNT(*) FROM audit_logs WHERE action = 'booking.notification.resend'") >= 1, 'renvoi forcé : messages créés et action inscrite au journal d\'audit');
+[$s] = (new Client($port))->post('/admin/reservations/' . $bid . '/renvoyer', []); T::ok(in_array($s, [302, 419], true), 'renvoi forcé sans connexion : refusé');
+\App\Core\Database::exec("DELETE FROM notification_logs WHERE status = 'failed'"); \App\Core\Database::exec("INSERT INTO notification_logs (company_id, event, audience, channel, recipient, content, status, attempts, created_at) VALUES (1, 'booking.created', 'client', 'sms', '221700000000', 'x', 'failed', 4, ?)", [now()]);
+[, , $b] = $admin->get('/admin'); T::ok(str_contains($b, 'pas pu être remis'), 'message non remis : bandeau rouge dans l\'administration');
+\App\Core\Database::exec("DELETE FROM notification_logs WHERE status = 'failed'");
+[, , $b] = $admin->get('/admin'); T::ok(!str_contains($b, 'pas pu être remis'), 'plus d\'échec : le bandeau disparaît');
+
 T::group('Mise à jour de la base sans terminal');
 [, , $b] = $admin->get('/admin'); T::ok(!str_contains($b, 'La base de données n\'est pas à jour'), 'base à jour : aucun bandeau d\'alerte');
 $last = '019_chatbot';   // migration qui peut être rejouée sans effet de bord

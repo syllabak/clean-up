@@ -8,7 +8,25 @@ use App\Services\ChannelConfig;
 /** Envoi d'emails. MAIL_DRIVER : log (fichier), mail (fonction PHP mail()), smtp (client SMTP intégré, SSL/STARTTLS + AUTH LOGIN). */
 final class Mailer
 {
-    public static function send(string $to, string $subject, string $body): void
+    /** Domaine de l'adresse d'expédition : c'est lui que SPF, DKIM et DMARC doivent couvrir ; les identifiants du message s'y alignent. */
+    public static function fromDomain(): string
+    {
+        $from = ChannelConfig::get('email_from_address', 'MAIL_FROM_ADDRESS', 'noreply@localhost');
+        $d = strtolower((string) substr(strrchr($from, '@') ?: '', 1));
+        return $d !== '' ? $d : (parse_url(app_origin(), PHP_URL_HOST) ?: 'localhost');
+    }
+
+    /** Version HTML sobre du texte (paragraphes, liens cliquables) : les messages « texte seul » sont plus souvent classés indésirables. */
+    public static function htmlVersion(string $text): string
+    {
+        $e = htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $e = preg_replace('~(https?://[^\s<]+)~i', '<a href="$1">$1</a>', $e);
+        $paras = array_map(fn($p) => '<p style="margin:0 0 12px">' . nl2br(trim($p)) . '</p>', preg_split('/\n{2,}/', trim($e)));
+        return '<!doctype html><html lang="fr"><body style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1b2b3a">' . implode('', $paras) . '</body></html>';
+    }
+
+    /** @param array{marketing?:bool} $opts marketing : ajoute l'en-tête de désinscription ; sinon le message est marqué comme automatique (transactionnel). */
+    public static function send(string $to, string $subject, string $body, array $opts = []): void
     {
         $driver = ChannelConfig::get('email_driver', 'MAIL_DRIVER', 'log');
         $from = ChannelConfig::get('email_from_address', 'MAIL_FROM_ADDRESS', 'noreply@localhost');
@@ -18,12 +36,22 @@ final class Mailer
             return;
         }
         if (preg_match('/[\r\n]/', $to . $subject . $from . $fromName)) throw new \RuntimeException('En-tête email invalide.');
+        $bnd = '=_cu_' . bin2hex(random_bytes(8));
         $headers = [
             'From' => self::encodeName($fromName) . " <$from>", 'To' => $to, 'Subject' => '=?UTF-8?B?' . base64_encode($subject) . '?=',
-            'Date' => date('r'), 'Message-ID' => '<' . bin2hex(random_bytes(10)) . '@' . (parse_url(Env::get('APP_URL', 'http://localhost'), PHP_URL_HOST) ?: 'localhost') . '>',
-            'MIME-Version' => '1.0', 'Content-Type' => 'text/plain; charset=UTF-8', 'Content-Transfer-Encoding' => 'base64',
+            'Date' => date('r'), 'Message-ID' => '<' . bin2hex(random_bytes(10)) . '@' . self::fromDomain() . '>',
+            'MIME-Version' => '1.0', 'Content-Type' => 'multipart/alternative; boundary="' . $bnd . '"',
         ];
-        $encoded = chunk_split(base64_encode($body));
+        $reply = trim((string) setting('company_email', ''));
+        if ($reply !== '' && filter_var($reply, FILTER_VALIDATE_EMAIL) && !preg_match('/[\r\n]/', $reply)) $headers['Reply-To'] = $reply;
+        if (!empty($opts['marketing'])) {   // offre promotionnelle : désinscription visible par les messageries (réduit les signalements « spam »)
+            if (isset($headers['Reply-To'])) $headers['List-Unsubscribe'] = '<mailto:' . $reply . '?subject=STOP>';
+            $headers['Precedence'] = 'bulk';
+        } else {
+            $headers['Auto-Submitted'] = 'auto-generated'; $headers['X-Auto-Response-Suppress'] = 'OOF, AutoReply';
+        }
+        $part = fn(string $type, string $content) => "--$bnd\r\nContent-Type: $type; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($content));
+        $encoded = $part('text/plain', $body) . $part('text/html', self::htmlVersion($body)) . "--$bnd--\r\n";
         if ($driver === 'mail') {
             $h = $headers; unset($h['To'], $h['Subject']);
             $ok = @mail($to, $headers['Subject'], $encoded, implode("\r\n", array_map(fn($k, $v) => "$k: $v", array_keys($h), $h)));
@@ -56,7 +84,7 @@ final class Mailer
         try {
             $r = $read();
             if ((int) substr($r, 0, 3) !== 220) throw new \RuntimeException('SMTP : ' . trim($r));
-            $name = parse_url(Env::get('APP_URL', 'http://localhost'), PHP_URL_HOST) ?: 'localhost';
+            $name = self::fromDomain();   // EHLO sur le domaine d'expédition, pas « localhost »
             $cmd("EHLO $name", [250]);
             if ($enc === 'tls') {
                 $cmd('STARTTLS', [220]);

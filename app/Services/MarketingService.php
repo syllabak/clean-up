@@ -178,7 +178,7 @@ final class MarketingService
     private function deliver(array $c, array $m): void
     {
         match ($c['channel']) {
-            'email' => Mailer::send($m['recipient'], (string) $c['subject'], $m['content']),
+            'email' => Mailer::send($m['recipient'], (string) $c['subject'], $m['content'], ['marketing' => true]),
             'sms' => SmsGateway::send($m['recipient'], $m['content']),
             'whatsapp' => WhatsAppGateway::send($m['recipient'], $m['content'], $this->templateVars($m)),
             default => throw new \RuntimeException('Canal inconnu.'),

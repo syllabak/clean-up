@@ -17,6 +17,12 @@ final class NotificationService
         'booking.status_changed' => 'Changement de statut', 'booking.completed' => 'Intervention terminée',
     ];
 
+    /** Événements dont le client ne doit jamais rater l'information : avec le réglage « notification forcée », ils partent par email ET par SMS. */
+    public const IMPORTANT = ['booking.created', 'booking.confirmed', 'booking.rescheduled', 'booking.cancelled', 'booking.reminder'];
+
+    public static function forceImportant(): bool { return setting('notif_force_important', '1') === '1'; }
+    public static function isForced(string $event): bool { return self::forceImportant() && in_array($event, self::IMPORTANT, true); }
+
     public static function toggleKey(string $event, string $channel): string { return 'notif_' . str_replace('.', '_', $event) . '_' . $channel; }
     public static function enabled(string $event, string $channel): bool { return setting(self::toggleKey($event, $channel), '1') === '1'; }
 
@@ -27,7 +33,7 @@ final class NotificationService
             if (!$b) return;
             $vars = $this->vars($b);
             $templates = Database::all('SELECT * FROM notifications WHERE company_id = ? AND event = ? AND active = 1', [Env::companyId(), $event]);
-            $prefer = self::preferEmail();
+            $prefer = self::preferEmail() && !self::isForced($event);   // événement important : email ET SMS, pas un seul canal
             $chosen = $prefer ? self::chooseClientChannel($event, $b, $templates) : null;
             foreach ($templates as $t) {
                 if (!self::enabled($event, $t['channel'])) continue;
@@ -46,6 +52,31 @@ final class NotificationService
         } catch (\Throwable $e) {
             error_log('Notification (' . $event . '): ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Renvoie au client le message d'un événement, par TOUS les canaux disponibles (email et SMS), même si un envoi a déjà eu lieu.
+     * Utilisé par le bouton « Renvoyer la notification » : le client dit ne rien avoir reçu, ou le message est parti dans les indésirables.
+     * @return array{email:bool,sms:bool} canaux effectivement tentés
+     */
+    public function resendForced(int $bookingId, string $event): array
+    {
+        $b = (new \App\Repositories\BookingRepository())->find($bookingId); $done = ['email' => false, 'sms' => false];
+        if (!$b || !isset(self::EVENTS[$event])) return $done;
+        $vars = $this->vars($b);
+        foreach (Database::all("SELECT * FROM notifications WHERE company_id = ? AND event = ? AND audience = 'client' AND active = 1 AND channel IN ('email','sms')", [Env::companyId(), $event]) as $t) {
+            $to = $this->recipient('client', $t['channel'], $b); if (!$to) continue;
+            $id = Database::insert('notification_logs', ['company_id' => Env::companyId(), 'event' => $event, 'audience' => 'client', 'channel' => $t['channel'], 'recipient' => $to,
+                'subject' => $t['subject'] ? strtr($t['subject'], $vars) : null, 'content' => strtr($t['body'], $vars), 'template_id' => $t['id'], 'booking_id' => $bookingId, 'status' => 'pending', 'attempts' => 0, 'created_at' => now()]);
+            $this->attempt($id); $done[$t['channel']] = true;
+        }
+        return $done;
+    }
+
+    /** Messages importants qui n'ont pas pu être remis (échec définitif) sur les deux derniers jours. */
+    public static function undelivered(): int
+    {
+        return (int) Database::val("SELECT COUNT(*) FROM notification_logs WHERE company_id = ? AND status = 'failed' AND next_attempt_at IS NULL AND created_at >= ?", [Env::companyId(), gmdate('Y-m-d H:i:s', time() - 172800)]);
     }
 
     /** Priorité à l'email pour écrire au client (réglage, activé par défaut). Désactivé : email et SMS partent tous les deux, comme avant. */

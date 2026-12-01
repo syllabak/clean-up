@@ -211,3 +211,7 @@ Administration → Marketing → Parcours client : entonnoir de réservation (pa
 ## Connexion Claude (MCP)
 
 Administration → Configuration → Connexion Claude (MCP) : active un serveur MCP (POST /mcp, JSON-RPC, jeton Bearer, seule l empreinte SHA-256 est stockée) qui laisse Claude consulter l activité : résumé, réservations, détail, planning, services et prix, parcours client, canaux d acquisition, abonnements, état du référencement. **Lecture seule** et **aucune donnée personnelle de client**. Dans Claude : Paramètres → Connecteurs → connecteur personnalisé, adresse https://votre-domaine/mcp, jeton Bearer. Retirer l accès invalide le jeton immédiatement.
+
+## Emails : éviter les indésirables, notification forcée
+
+Administration → Configuration → Délivrabilité des emails : contrôles SPF, DKIM (sélecteur à saisir dans Email), DMARC, MX du domaine d expédition, cohérence avec le site, relecture des modèles. Les emails partent en texte + HTML (multipart), avec identifiants de message et EHLO alignés sur le domaine de l expéditeur, Reply-To, marquage automatique pour les messages transactionnels et List-Unsubscribe pour le marketing. Notification forcée (Paramètres → Notifications, activée par défaut) : réservation reçue, confirmée, modifiée, annulée et rappel partent par email ET SMS ; bouton « Renvoyer la notification » sur chaque réservation ; bandeau rouge si un message est définitivement non remis.

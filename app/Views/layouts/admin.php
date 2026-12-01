@@ -60,6 +60,10 @@ $u = Auth::user();
       <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2" role="alert"><div class="flex-grow-1"><strong>La base de données n'est pas à jour</strong> (<?= count($pendingDb) ?> évolution<?= count($pendingDb) > 1 ? 's' : '' ?> en attente). Tant que ce n'est pas fait, certaines fonctions, dont la réservation, peuvent afficher une erreur.</div>
         <form method="post" action="/admin/mise-a-jour-base"><?= csrf_field() ?><button class="btn btn-sm btn-dark">Mettre à jour maintenant</button></form></div>
       <?php endif ?>
+      <?php $undel = 0; try { $undel = \App\Services\NotificationService::undelivered(); } catch (\Throwable $e) {} if ($undel > 0 && (Auth::can('notifications.manage') || Auth::can('settings.manage') || Auth::can('bookings.manage'))): ?>
+      <div class="alert alert-danger d-flex flex-wrap align-items-center gap-2" role="alert"><div class="flex-grow-1"><strong><?= (int) $undel ?> message<?= $undel > 1 ? 's' : '' ?> n'<?= $undel > 1 ? 'ont' : 'a' ?> pas pu être remis</strong> aux clients ces deux derniers jours (email ou SMS en échec définitif). Appelez-les ou renvoyez la notification depuis la réservation.</div>
+        <a class="btn btn-sm btn-light" href="/admin/notifications?status=failed">Voir les échecs</a></div>
+      <?php endif ?>
       <?php if (!empty($flash_ok)): ?><div class="alert alert-success" role="status"><?= e($flash_ok) ?></div><?php endif ?>
       <?php if (!empty($flash_err)): ?><div class="alert alert-danger" role="alert"><?= e($flash_err) ?></div><?php endif ?>
       <?= $content ?>
