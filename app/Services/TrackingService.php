@@ -130,7 +130,7 @@ final class TrackingService
         try {
             $version = 'v21.0';
             $payload = self::metaPayload($event, $eventId, $user + ['ip' => Request::ip(), 'ua' => $_SERVER['HTTP_USER_AGENT'] ?? ''], $value, self::attribution(),
-                rtrim((string) Env::get('APP_URL', ''), '/') . '/', ChannelConfig::get('meta_test_code') ?: null);
+                app_origin() . '/', ChannelConfig::get('meta_test_code') ?: null);
             [$status, $body] = Http::postJson("https://graph.facebook.com/$version/$pixel/events", json_encode($payload, JSON_UNESCAPED_UNICODE), ['Authorization: Bearer ' . $token], 4);
             $ok = $status >= 200 && $status < 300;
             self::log('meta', $event, $eventId, $ok, $ok ? null : Http::errorText($status, $body));
@@ -152,6 +152,6 @@ final class TrackingService
     public static function link(string $path, string $source, string $medium, string $campaign): string
     {
         $q = http_build_query(array_filter(['utm_source' => $source, 'utm_medium' => $medium, 'utm_campaign' => $campaign !== '' ? slugify($campaign) : '']), '', '&', PHP_QUERY_RFC3986);
-        return rtrim((string) Env::get('APP_URL', ''), '/') . '/' . ltrim($path, '/') . ($q !== '' ? '?' . $q : '');
+        return app_origin() . '/' . ltrim($path, '/') . ($q !== '' ? '?' . $q : '');
     }
 }

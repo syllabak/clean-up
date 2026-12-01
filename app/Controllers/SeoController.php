@@ -12,7 +12,7 @@ final class SeoController extends Controller
     public function robots(): never
     {
         header('Content-Type: text/plain; charset=utf-8');
-        echo "User-agent: *\nDisallow: /admin\nDisallow: /agent\nDisallow: /api/\nDisallow: /cron/\nDisallow: /webhooks/\nDisallow: /suivi\nDisallow: /reservation\nDisallow: /paiement\nDisallow: /abonnement/\nDisallow: /connexion\nAllow: /\n\nSitemap: " . $this->origin() . "/sitemap.xml\n";
+        echo "User-agent: *\nDisallow: /admin\nDisallow: /agent\nDisallow: /api/\nDisallow: /cron/\nDisallow: /mcp\nDisallow: /webhooks/\nDisallow: /suivi\nDisallow: /reservation\nDisallow: /paiement\nDisallow: /abonnement/\nDisallow: /connexion\nAllow: /\n\nSitemap: " . $this->origin() . "/sitemap.xml\n";
         exit;
     }
 

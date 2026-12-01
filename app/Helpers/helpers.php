@@ -25,7 +25,20 @@ function with_base(string $path): string
 {
     return ($path !== '' && $path[0] === '/' && !str_starts_with($path, '//')) ? base_path() . $path : $path;
 }
-function url(string $path = ''): string { return rtrim(Env::get('APP_URL', ''), '/') . '/' . ltrim($path, '/'); }
+/**
+ * Adresse publique du site, sans slash final. C'est APP_URL, sauf si APP_URL est encore la valeur locale (localhost, 127.0.0.1) alors que le site est visité
+ * sous un vrai nom de domaine : on prend alors l'adresse de la requête, pour ne jamais publier « http://localhost:8000 » (plan du site, JSON-LD, webhooks, liens).
+ */
+function app_origin(): string
+{
+    $cfg = rtrim((string) Env::get('APP_URL', ''), '/');
+    $cfgHost = strtolower((string) parse_url($cfg, PHP_URL_HOST));
+    $local = static fn(string $h): bool => $h === '' || $h === 'localhost' || $h === '127.0.0.1' || $h === '::1' || $h === '[::1]' || str_ends_with($h, '.localhost');
+    $host = strtolower(preg_replace('/:\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? '')));
+    if ($local($cfgHost) && $host !== '' && !$local($host) && preg_match('/^[a-z0-9.\-]+$/', $host)) return (\App\Core\Request::isHttps() ? 'https' : 'http') . '://' . $host;
+    return $cfg;
+}
+function url(string $path = ''): string { return app_origin() . '/' . ltrim($path, '/'); }
 function asset(string $path): string
 {
     $f = BASE_PATH . '/public/assets/' . $path;

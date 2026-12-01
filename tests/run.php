@@ -551,6 +551,39 @@ T::throws(fn() => $ps->addFromClient(['id' => $bkN['id'], 'status' => 'pending']
 // ------------------------------------------------------------------ Catalogue de Dakar
 T::group('Catalogue de Dakar : chargement, prix du marché, réservation');
 $dkFile = sys_get_temp_dir() . '/dakar_' . getmypid() . '.db';
+T::group('SMS L\'Africa Mobile (LAM) : envoi XML, identifiants réglés dans l\'administration');
+use App\Services\Channels\SmsGateway;
+$x = SmsGateway::lamBody('cpt"<1>', 'p&ss\'w<d', 'CleanUp', '77 612 34 56', 'Bonjour <b>Awa</b> & merci "é"', 'CU1');
+$dom = new DOMDocument(); T::ok(@$dom->loadXML($x), 'corps XML bien formé même avec des caractères spéciaux dans le mot de passe et le message');
+T::ok(str_contains($x, '<to>+221776123456</to>') && str_contains($x, 'sender="CleanUp"') && str_contains($x, 'accountid="cpt&quot;&lt;1&gt;"'), 'numéro au format international, expéditeur et identifiant échappés');
+T::eq(SmsGateway::lamResult(200, '"12345666"'), '12345666', 'réponse 200 avec identifiant numérique : envoi accepté');
+T::throws(fn() => SmsGateway::lamResult(200, 'ERROR 12 bad password'), \RuntimeException::class, 'réponse non numérique : refusé avec le texte du fournisseur');
+T::throws(fn() => SmsGateway::lamResult(403, 'denied'), \RuntimeException::class, 'HTTP 403 : refusé');
+foreach (['sms_driver' => 'lam', 'sms_account_id' => 'monCompte', 'sms_password' => 'secret-lam-1', 'sms_sender' => 'CleanUp', 'sms_api_url' => ''] as $k => $v) setting_set('mk_' . $k, $v);
+$sent = []; SmsGateway::$transport = function (string $url, array $h, string $body) use (&$sent) { $sent[] = [$url, $h, $body]; return [200, '"987654"']; };
+SmsGateway::send('77 612 34 56', 'Rappel : demain 9h');
+T::ok(count($sent) === 1 && $sent[0][0] === 'https://lamsms.lafricamobile.com/api' && str_contains($sent[0][1][0], 'application/xml') && str_contains($sent[0][2], 'accountid="monCompte"') && str_contains($sent[0][2], 'password="secret-lam-1"') && str_contains($sent[0][2], 'Rappel : demain 9h'), 'envoi : adresse par défaut de L\'Africa Mobile, XML avec les identifiants saisis dans l\'administration');
+setting_set('mk_sms_password', ''); putenv('SMS_PASSWORD=depuis-env'); $sent = []; SmsGateway::send('776123456', 'x');
+T::ok(str_contains($sent[0][2], 'password="depuis-env"'), 'sans mot de passe saisi : valeur de repli SMS_PASSWORD du .env'); putenv('SMS_PASSWORD');
+setting_set('mk_sms_password', ''); T::throws(fn() => SmsGateway::send('776123456', 'x'), \RuntimeException::class, 'mot de passe absent : erreur claire, rien n\'est envoyé');
+setting_set('mk_sms_password', 'secret-lam-1'); setting_set('mk_sms_sender', '1Bad'); T::throws(fn() => SmsGateway::send('776123456', 'x'), \RuntimeException::class, 'expéditeur commençant par un chiffre : refusé');
+setting_set('mk_sms_sender', 'CleanUp'); setting_set('mk_sms_api_url', 'http://pas-https.example'); T::throws(fn() => SmsGateway::send('776123456', 'x'), \RuntimeException::class, 'adresse d\'API non https : refusée');
+SmsGateway::$transport = null; foreach (['sms_driver', 'sms_account_id', 'sms_password', 'sms_sender', 'sms_api_url'] as $k) setting_set('mk_' . $k, '');
+T::ok(\App\Services\ChannelConfig::invalid('sms_sender', 'text', '1Bad', null) !== null && \App\Services\ChannelConfig::invalid('sms_sender', 'text', 'CleanUp', null) === null, 'validation du nom d\'expéditeur dans l\'administration');
+
+T::group('Adresse publique du site : jamais « localhost » en production');
+$prevUrl = getenv('APP_URL'); $prevHost = $_SERVER['HTTP_HOST'] ?? null; $prevHttps = $_SERVER['HTTPS'] ?? null;
+putenv('APP_URL=http://localhost:8000'); $_SERVER['HTTP_HOST'] = 'cleanup.danov.sn'; $_SERVER['HTTPS'] = 'on';
+T::eq(app_origin(), 'https://cleanup.danov.sn', 'APP_URL local mais site visité sous un vrai domaine : adresse de la requête');
+T::eq(url('/webhooks/paytech'), 'https://cleanup.danov.sn/webhooks/paytech', 'adresses de webhook construites sur le vrai domaine');
+putenv('APP_URL=https://exemple.sn'); T::eq(app_origin(), 'https://exemple.sn', 'APP_URL réel : conservé tel quel');
+putenv('APP_URL=http://localhost:8000'); $_SERVER['HTTP_HOST'] = 'localhost:8000'; unset($_SERVER['HTTPS']);
+T::eq(app_origin(), 'http://localhost:8000', 'développement local : inchangé');
+$_SERVER['HTTP_HOST'] = 'evil.com/x"<script>'; T::eq(app_origin(), 'http://localhost:8000', 'nom d\'hôte suspect ignoré');
+if ($prevUrl === false) putenv('APP_URL'); else putenv('APP_URL=' . $prevUrl);
+if ($prevHost !== null) $_SERVER['HTTP_HOST'] = $prevHost; else unset($_SERVER['HTTP_HOST']);
+if ($prevHttps !== null) $_SERVER['HTTPS'] = $prevHttps;
+
 DB::reset(); foreach (['', '-wal', '-shm'] as $sfx) @unlink($dkFile . $sfx);
 putenv('DB_DRIVER=sqlite'); putenv('DB_SQLITE_PATH=' . $dkFile); $GLOBALS['__settings_dirty'] = true;
 \App\Core\Migrator::run();
@@ -646,7 +679,7 @@ DB::exec('UPDATE subscriptions SET start_time = ? WHERE id = ?', ['09:00', (int)
 
 // Pause, reprise, résiliation
 $open = fn() => (int) DB::val("SELECT COUNT(*) FROM bookings WHERE subscription_id = ? AND status IN ('pending','confirmed') AND scheduled_date >= ?", [(int) $sub['id'], date('Y-m-d', strtotime('+1 day'))]);
-T::ok($open() >= 2, 'avant la pause : des passages à venir');
+T::ok($open() >= 1, 'avant la pause : des passages à venir');   // >= 1 : selon le jour et l'heure du test, le passage de demain peut être sous le délai minimum de réservation
 $logsBefore = (int) DB::val('SELECT COUNT(*) FROM notification_logs');
 $sb->pause((int) $sub['id'], null, 'client', null);
 T::eq([$open(), DB::val('SELECT status FROM subscriptions WHERE id = ?', [(int) $sub['id']])], [0, 'paused'], 'pause : les passages à venir sont annulés');
@@ -654,7 +687,7 @@ T::eq((int) DB::val('SELECT COUNT(*) FROM notification_logs'), $logsBefore, 'pau
 T::eq($sb->generate((int) $sub['id']), ['booked' => 0, 'unavailable' => 0], 'en pause : rien n\'est généré');
 T::throws(fn() => $sb->pause((int) $sub['id'], null, 'client', null), \RuntimeException::class, 'pause d\'un abonnement déjà en pause : refusée');
 $r = $sb->resume((int) $sub['id'], null);
-T::ok($r['booked'] >= 2 && $open() >= 2, 'reprise : les passages sont de nouveau planifiés');
+T::ok($r['booked'] >= 1 && $open() >= 1, 'reprise : les passages sont de nouveau planifiés');
 DB::exec('UPDATE subscriptions SET status = ?, paused_until = ? WHERE id = ?', ['paused', date('Y-m-d'), (int) $sub['id']]);
 $auto = $sb->generateAll();
 T::ok(DB::val('SELECT status FROM subscriptions WHERE id = ?', [(int) $sub['id']]) === 'active' && $auto['subscriptions'] >= 1, 'tâche planifiée : une pause arrivée à échéance reprend toute seule');

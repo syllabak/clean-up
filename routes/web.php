@@ -2,8 +2,8 @@
 declare(strict_types=1);
 
 use App\Core\Router;
-use App\Controllers\{JourneyController, SeoController, ChatbotController, PaymentController, SubscriptionController, RecruitmentController, HomeController, ServiceController, BookingController, AuthController, AgentController, CronController, WebhookController};
-use App\Controllers\Admin\{JourneyAdminController, SeoAdminController, DatabaseUpdateController, AppearanceController, IntegrationsController, SubscriptionAdminController, RecruitmentAdminController, DashboardController, BookingAdminController, PlanningController, CrudController, SettingsController, NotificationAdminController, AuditController, CrmController, BusinessController, ServiceAdminController, MarketingController, SearchController, ConfigController};
+use App\Controllers\{McpController, JourneyController, SeoController, ChatbotController, PaymentController, SubscriptionController, RecruitmentController, HomeController, ServiceController, BookingController, AuthController, AgentController, CronController, WebhookController};
+use App\Controllers\Admin\{McpAdminController, JourneyAdminController, SeoAdminController, DatabaseUpdateController, AppearanceController, IntegrationsController, SubscriptionAdminController, RecruitmentAdminController, DashboardController, BookingAdminController, PlanningController, CrudController, SettingsController, NotificationAdminController, AuditController, CrmController, BusinessController, ServiceAdminController, MarketingController, SearchController, ConfigController};
 
 $r = new Router();
 
@@ -96,6 +96,11 @@ $r->post('/admin/services/{id}/simuler', [ServiceAdminController::class, 'simula
 // CRM et gestion
 $r->get('/admin/crm', [CrmController::class, 'pipeline'], ['perm:crm.manage']);
 $r->post('/admin/mise-a-jour-base', [DatabaseUpdateController::class, 'run'], ['perm:settings.manage']);
+$r->get('/admin/connexion-claude', [McpAdminController::class, 'index'], ['perm:settings.manage']);
+$r->post('/admin/connexion-claude/jeton', [McpAdminController::class, 'generate'], ['perm:settings.manage', 'throttle:mcptoken,5,300']);
+$r->post('/admin/connexion-claude/retirer', [McpAdminController::class, 'revoke'], ['perm:settings.manage']);
+$r->post('/mcp', [McpController::class, 'handle'], ['throttle:mcp,120,60']);
+$r->get('/mcp', [McpController::class, 'notAllowed']);
 $r->get('/admin/parcours', [JourneyAdminController::class, 'index'], ['perm:marketing.manage']);
 $r->get('/admin/referencement', [SeoAdminController::class, 'index'], ['perm:settings.manage']);
 $r->post('/admin/referencement', [SeoAdminController::class, 'save'], ['perm:settings.manage']);
