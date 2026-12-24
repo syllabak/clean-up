@@ -105,6 +105,7 @@ final class BookingAdminController extends Controller
         if ($raw !== '' && !preg_match('/^\d{1,9}$/', $raw)) { $this->err('Montant invalide.'); redirect('/admin/reservations/' . (int) $id); }
         DB::update('bookings', (int) $id, ['declared_amount' => $raw === '' ? null : (int) $raw, 'payment_note' => mb_substr(Request::str('payment_note'), 0, 255) ?: null, 'updated_at' => now()]);
         Audit::log('booking.amount', 'booking', (int) $id, ['amount' => $raw]);
+        \App\Services\TrackingService::syncPurchase((int) $id);
         $this->ok('Montant enregistré.');
         redirect('/admin/reservations/' . (int) $id);
     }

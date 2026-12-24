@@ -832,6 +832,104 @@ setting_set('mk_pay_mode', 'after'); T::eq(Pay::available(), [], 'mode « après
 Pay::$transport = null;
 foreach (['pay_mode', 'paytech_enabled', 'paytech_env', 'paytech_api_key', 'paytech_api_secret', 'paydunya_enabled', 'paydunya_mode', 'paydunya_master_key', 'paydunya_private_key', 'paydunya_token', 'paydunya_channels'] as $k) setting_set('mk_' . $k, '');
 
+T::group('Meta Purchase : uniquement les ventes réellement encaissées');
+use App\Services\TrackingService as TS;
+foreach (['pay_mode' => 'optional', 'paytech_enabled' => '1', 'paytech_env' => 'prod', 'paytech_api_key' => 'KEY123', 'paytech_api_secret' => 'SECRET456', 'meta_enabled' => '1', 'meta_pixel_id' => '123456789012345', 'meta_capi_token' => 'TOKEN-CAPI'] as $k => $v) setting_set('mk_' . $k, $v);
+$reply = fn() => [500, '']; Pay::$transport = function (string $m, string $u, array $h, ?string $b) use (&$reply) { return $reply($m, $u, $h, $b); };   // prestataire simulé : aucun appel réseau réel
+$metaCalls = []; TS::$transport = function (string $u, string $j, array $h) use (&$metaCalls) { $metaCalls[] = ['u' => $u, 'p' => json_decode($j, true), 'h' => $h]; return [200, '{"events_received":1}']; };
+$purchases = fn(int $id) => DB::all("SELECT * FROM tracking_events WHERE booking_id = ? AND event = 'Purchase' ORDER BY id", [$id]);
+$sentCount = function () use (&$metaCalls) { return count(array_filter($metaCalls, fn($c) => ($c['p']['data'][0]['event_name'] ?? '') === 'Purchase')); };
+$_COOKIE['mk_consent'] = '1';
+$day = 2;   // chaque réservation de test prend un jour libre différent (14 h), pour ne jamais entrer en conflit avec les autres tests
+$newB = function (string $h, string $ph) use (&$day, $svM, $fM, $fieldsM, $plateau) {
+    for (;;) {
+        if (++$day > 29) throw new \RuntimeException('plus de jour libre pour le test');
+        $dt = date('Y-m-d', strtotime("+$day day")); if ((int) date('N', strtotime($dt)) === 7) continue;
+        try { $b = (new BookingService())->create(['first_name' => 'Awa', 'last_name' => 'Diop', 'phone' => $ph, 'email' => 'awa@exemple.sn', 'neighborhood_id' => $plateau, 'address_text' => 'Rue Carnot, 2e étage', 'date' => $dt, 'start' => '14:00', 'service_id' => $svM, 'formula_id' => $fM, 'fields' => $fieldsM]); break; }
+        catch (\App\Services\SlotUnavailableException $e) { /* jour suivant */ }
+    }
+    TS::recordConsent('Lead', $b); return $b;
+};
+$startPay = function (array $b) use ($pay, &$reply) { $reply = fn($m, $u, $hh, $bb) => [200, json_encode(['success' => 1, 'token' => 'tk' . $b['id'], 'redirect_url' => 'https://paytech.sn/payment/checkout/tk' . $b['id']])]; TS::recordConsent('PaymentStart', $b); $pay->start($b, 'paytech'); return DB::one('SELECT * FROM payments WHERE booking_id = ? ORDER BY id DESC', [(int) $b['id']]); };
+$hm = fn(array $d) => hash_hmac('sha256', $d['item_price'] . '|' . $d['ref_command'] . '|KEY123', 'SECRET456');
+$ipnOf = function (array $pm, string $type = 'sale_complete') use ($hm) { $d = ['type_event' => $type, 'ref_command' => $pm['ref'], 'item_price' => (string) $pm['amount'], 'payment_method' => 'Wave']; return $d + ['hmac_compute' => $hm($d)]; };
+
+// 1. commande créée sans paiement
+$a1 = $newB('09:00', '77 610 00 11');
+T::eq([count($purchases((int) $a1['id'])), $sentCount()], [0, 0], '1. commande créée sans paiement : aucun Purchase');
+// 2. paiement en attente
+$pm = $startPay($a1);
+T::eq([$pm['status'], count($purchases((int) $a1['id'])), $sentCount()], ['pending', 0, 0], '2. paiement en attente : aucun Purchase');
+// 3. paiement annulé / échoué
+$pay->paytechIpn($ipnOf($pm, 'sale_canceled'));
+T::eq([DB::val('SELECT status FROM payments WHERE id = ?', [(int) $pm['id']]), count($purchases((int) $a1['id'])), $sentCount()], ['cancelled', 0, 0], '3a. paiement annulé chez le prestataire : aucun Purchase');
+DB::exec("UPDATE payments SET status = 'failed' WHERE id = ?", [(int) $pm['id']]); TS::syncPurchase((int) $a1['id']);
+T::eq([count($purchases((int) $a1['id'])), $sentCount()], [0, 0], '3b. paiement échoué : aucun Purchase');
+// 4. paiement confirmé (signature vérifiée)
+$a2 = $newB('09:00', '77 610 00 12'); $pm2 = $startPay($a2);
+T::throws(fn() => $pay->paytechIpn(['type_event' => 'sale_complete', 'ref_command' => $pm2['ref'], 'item_price' => (string) $pm2['amount'], 'hmac_compute' => 'fausse']), \RuntimeException::class, '4a. notification à fausse signature : refusée');
+T::eq([count($purchases((int) $a2['id'])), $sentCount()], [0, 0], '4b. notification refusée : aucun Purchase');
+$pay->paytechIpn($ipnOf($pm2));
+$pr = $purchases((int) $a2['id']); $last = end($metaCalls)['p'] ?? [];
+T::ok(count($pr) === 1 && $pr[0]['status'] === 'sent' && (int) $pr[0]['value'] === (int) $a2['total'] && $pr[0]['source'] === 'online' && $sentCount() === 1, '4c. paiement confirmé : un seul Purchase, du montant encaissé, transmis');
+$ev = $last['data'][0] ?? []; $cd = $ev['custom_data'] ?? [];
+T::ok(($ev['event_name'] ?? '') === 'Purchase' && ($ev['event_id'] ?? '') === 'pur-' . $a2['reference'] . '-' . (int) $a2['total'] && $cd['value'] === (int) $a2['total'] && $cd['currency'] === 'XOF', '4d. charge utile : event_name, event_id unique, value, currency');
+T::ok(!empty($cd['content_ids']) && $cd['content_name'] !== '' && $cd['content_category'] !== '' && $cd['num_items'] >= 1 && abs(($ev['event_time'] ?? 0) - time()) < 120 && ($ev['action_source'] ?? '') === 'website', '4e. content_ids, content_name, content_category, num_items et event_time réel présents');
+T::ok(!str_contains(json_encode($last), '7761000') && !str_contains(json_encode($last), 'awa@exemple.sn') && strlen($ev['user_data']['ph'][0] ?? '') === 64, '4f. téléphone et email envoyés uniquement hachés (SHA-256)');
+T::ok(str_contains($metaCalls[0]['u'], '123456789012345/events') && in_array('Authorization: Bearer TOKEN-CAPI', $metaCalls[0]['h'], true), '4g. envoyé au pixel configuré avec le jeton de l\'API Conversions');
+// 8. webhook reçu plusieurs fois
+$pay->paytechIpn($ipnOf($pm2)); $pay->paytechIpn($ipnOf($pm2)); TS::syncPurchase((int) $a2['id']); TS::syncPurchase((int) $a2['id']);
+T::eq([count($purchases((int) $a2['id'])), $sentCount()], [1, 1], '8. webhook reçu plusieurs fois et synchronisations répétées : toujours un seul Purchase');
+T::eq(TS::syncPurchase((int) $a2['id']), 'none', '8b. rien de nouveau à transmettre : aucun renvoi');
+// 9. page de confirmation rechargée : l'événement navigateur reprend le même identifiant (déduplication Pixel / API) et ne crée rien
+$bp1 = TS::browserPurchase((int) $a2['id']); $bp2 = TS::browserPurchase((int) $a2['id']); $rowsBefore = (int) DB::val('SELECT COUNT(*) FROM tracking_events');
+T::ok($bp1 === $bp2 && $bp1['id'] === $ev['event_id'] && $bp1['value'] === (int) $a2['total'] && (int) DB::val('SELECT COUNT(*) FROM tracking_events') === $rowsBefore, '9. page rechargée : même event_id que l\'envoi serveur, aucune ligne ni envoi supplémentaire');
+T::eq(TS::browserPurchase((int) $a1['id']), null, '9b. réservation non payée : aucun événement navigateur');
+// 5. commande annulée
+$a3 = $newB('09:00', '77 610 00 13'); (new BookingService())->changeStatus((int) $a3['id'], 'cancelled', null, 'test');
+T::eq([count($purchases((int) $a3['id'])), $sentCount()], [0, 1], '5a. commande annulée : aucun Purchase');
+(new BookingService())->changeStatus((int) $a2['id'], 'cancelled', null, 'annulée après paiement');
+$adj = DB::one("SELECT * FROM tracking_events WHERE booking_id = ? AND event = 'PurchaseAdjustment'", [(int) $a2['id']]);
+T::ok($adj && $sentCount() === 1 && count($purchases((int) $a2['id'])) === 1, '5b. annulation après paiement (remboursement) : ajustement noté, aucun nouvel achat envoyé');
+// 6/7. paiement à l'équipe : terminée SANS encaissement saisi, puis avec
+$c1 = $newB('09:00', '77 610 00 14');
+(new BookingService())->changeStatus((int) $c1['id'], 'confirmed'); (new BookingService())->changeStatus((int) $c1['id'], 'completed');
+T::eq([count($purchases((int) $c1['id'])), $sentCount()], [0, 1], '7. prestation terminée sans encaissement saisi : aucun Purchase');
+DB::exec('UPDATE bookings SET declared_amount = ?, updated_at = ? WHERE id = ?', [(int) $c1['total'], now(), (int) $c1['id']]); TS::syncPurchase((int) $c1['id']);
+$pc = $purchases((int) $c1['id']);
+T::ok(count($pc) === 1 && $pc[0]['source'] === 'cash' && (int) $pc[0]['value'] === (int) $c1['total'] && $sentCount() === 2, '6. paiement à l\'équipe : Purchase seulement après terminée + montant encaissé saisi');
+// encaissement saisi AVANT la fin de prestation : rien tant que ce n'est pas terminé
+$c2 = $newB('09:00', '77 610 00 15'); DB::exec('UPDATE bookings SET declared_amount = ? WHERE id = ?', [(int) $c2['total'], (int) $c2['id']]); TS::syncPurchase((int) $c2['id']);
+T::eq([count($purchases((int) $c2['id'])), $sentCount()], [0, 2], '6b. montant saisi mais prestation non terminée : aucun Purchase');
+// 11. paiement partiel puis complément : jamais plus que l'encaissé
+$d1 = $newB('09:00', '77 610 00 16'); (new BookingService())->changeStatus((int) $d1['id'], 'confirmed'); (new BookingService())->changeStatus((int) $d1['id'], 'completed');
+$part = (int) floor($d1['total'] / 2);
+DB::exec('UPDATE bookings SET declared_amount = ?, updated_at = ? WHERE id = ?', [$part, now(), (int) $d1['id']]); TS::syncPurchase((int) $d1['id']);
+DB::exec('UPDATE bookings SET declared_amount = ?, updated_at = ? WHERE id = ?', [(int) $d1['total'], now(), (int) $d1['id']]); TS::syncPurchase((int) $d1['id']);
+DB::exec('UPDATE bookings SET declared_amount = ?, updated_at = ? WHERE id = ?', [(int) $d1['total'] + 5000, now(), (int) $d1['id']]); TS::syncPurchase((int) $d1['id']);
+$pd = $purchases((int) $d1['id']);
+T::ok(count($pd) === 2 && (int) $pd[0]['value'] === $part && (int) $pd[1]['value'] === (int) $d1['total'] - $part && array_sum(array_column($pd, 'value')) === (int) $d1['total'], '11. paiement partiel puis complément : deux envois, somme = montant encaissé, jamais au-dessus du total');
+// 10. correction à la baisse (remboursement partiel)
+DB::exec('UPDATE bookings SET declared_amount = ?, updated_at = ? WHERE id = ?', [$part, now(), (int) $d1['id']]); $before = $sentCount();
+T::eq([TS::syncPurchase((int) $d1['id']), $sentCount()], ['adjusted', $before], '10. remboursement partiel : ajustement noté, aucun Purchase envoyé');
+// paiements de test (bac à sable), consentement, configuration, panne de Meta
+setting_set('mk_paytech_env', 'test'); $e1 = $newB('09:00', '77 610 00 17'); $pmT = $startPay($e1); $pay->paytechIpn($ipnOf($pmT)); setting_set('mk_paytech_env', 'prod');
+T::eq([DB::val('SELECT status FROM payments WHERE id = ?', [(int) $pmT['id']]), count($purchases((int) $e1['id']))], ['paid', 0], 'paiement de test (bac à sable) : jamais compté comme une vente');
+$_COOKIE['mk_consent'] = '0'; $f1 = $newB('09:00', '77 610 00 18'); $_COOKIE['mk_consent'] = '0'; $pmF = $startPay($f1); $n0 = $sentCount(); $pay->paytechIpn($ipnOf($pmF));
+$pf = $purchases((int) $f1['id']);
+T::ok(count($pf) === 1 && $pf[0]['status'] === 'skipped' && str_contains((string) $pf[0]['reason'], 'consentement') && $sentCount() === $n0, 'visiteur sans consentement : rien n\'est transmis à Meta (motif noté)');
+$_COOKIE['mk_consent'] = '1'; $g1 = $newB('09:00', '77 610 00 19'); $pmG = $startPay($g1);
+TS::$transport = function () { return [500, '{"error":{"message":"indisponible"}}']; }; $pay->paytechIpn($ipnOf($pmG));
+$pg = $purchases((int) $g1['id']); T::ok(count($pg) === 1 && $pg[0]['status'] === 'failed' && (int) $pg[0]['attempts'] === 1, 'panne de Meta : échec noté, la vente reste enregistrée (aucune perte)');
+TS::$transport = function (string $u, string $j, array $h) use (&$metaCalls) { $metaCalls[] = ['u' => $u, 'p' => json_decode($j, true), 'h' => $h]; return [200, '{"events_received":1}']; };
+$n1 = $sentCount(); $retried = TS::retryPurchases(); TS::retryPurchases();
+T::ok($retried === 1 && $sentCount() === $n1 + 1 && $purchases((int) $g1['id'])[0]['status'] === 'sent', 'reprise automatique : renvoyé une seule fois quand Meta répond de nouveau');
+setting_set('mk_meta_capi_token', ''); $h1 = $newB('09:00', '77 610 00 20'); $pmH = $startPay($h1); $pay->paytechIpn($ipnOf($pmH));
+T::ok($purchases((int) $h1['id'])[0]['status'] === 'skipped', 'jeton Meta absent : vente notée, rien d\'envoyé');
+T::eq((int) DB::val("SELECT COUNT(*) FROM (SELECT event, event_id FROM tracking_events GROUP BY event, event_id HAVING COUNT(*) > 1) d"), 0, 'aucun doublon (événement, identifiant) dans tout l\'historique');
+T::eq((int) DB::val("SELECT COUNT(*) FROM tracking_events WHERE event = 'Purchase' AND status = 'sent' AND value > (SELECT total FROM bookings WHERE id = tracking_events.booking_id)"), 0, 'aucun Purchase transmis au-dessus du total de la réservation');
+TS::$transport = null; Pay::$transport = null; foreach (['pay_mode', 'paytech_enabled', 'paytech_env', 'paytech_api_key', 'paytech_api_secret', 'meta_enabled', 'meta_pixel_id', 'meta_capi_token'] as $k) setting_set('mk_' . $k, ''); unset($_COOKIE['mk_consent']);
+
 DB::reset(); foreach (['', '-wal', '-shm'] as $sfx) @unlink($dkFile . $sfx);
 
 DB::reset();

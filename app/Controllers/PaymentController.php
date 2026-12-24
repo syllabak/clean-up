@@ -15,6 +15,7 @@ final class PaymentController extends Controller
         $b = (new BookingRepository())->findByReference($ref) ?? abort(404);
         $mine = Session::get('last_booking') === $ref || !empty(Session::get('track_ok', [])[$ref]);
         if (!$mine) redirect('/suivi');
+        \App\Services\TrackingService::recordConsent('PaymentStart', $b);
         try { redirect_away((new PaymentService())->start($b, Request::str('provider'))); }
         catch (\RuntimeException $e) { $this->err($e->getMessage()); redirect('/suivi/' . $ref . '/' . $b['track_token']); }
     }
@@ -30,7 +31,8 @@ final class PaymentController extends Controller
         if ($p && $p['provider'] === 'paydunya' && $p['status'] === 'pending' && $token !== '' && hash_equals((string) $p['token'], $token)) { $svc->reconcile($p); $p = $svc->latest((int) $b['id']); }
         $b = (new BookingRepository())->findByReference($ref);
         $mine = Session::get('last_booking') === $ref || !empty(Session::get('track_ok', [])[$ref]);
-        $this->view('public/payment_result', ['title' => 'Paiement', 'noindex' => true, 'b' => $b, 'p' => $p, 'cancelled' => false, 'link' => $mine ? '/suivi/' . $ref . '/' . $b['track_token'] : '/suivi',
+        $mk = !empty($b['paid_at']) ? \App\Services\TrackingService::browserPurchase((int) $b['id']) : null;   // seulement si la base confirme le paiement
+        $this->view('public/payment_result', ['title' => 'Paiement', 'noindex' => true, 'b' => $b, 'p' => $p, 'cancelled' => false, 'mk_event' => $mk, 'link' => $mine ? '/suivi/' . $ref . '/' . $b['track_token'] : '/suivi',
             'waiting' => $p && $p['status'] === 'pending' && empty($b['paid_at']) && time() - strtotime($p['created_at'] . ' UTC') < 900]);
     }
 

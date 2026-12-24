@@ -124,6 +124,7 @@ final class BookingService
         Audit::log('booking.status', 'booking', $id, ['from' => $from, 'to' => $to], $userId);
         $event = match ($to) { 'confirmed' => 'booking.confirmed', 'cancelled' => 'booking.cancelled', 'completed' => 'booking.completed', 'pending' => null, default => 'booking.status_changed' };
         if ($event && !$silent) $this->notifier->dispatch($event, $id);
+        if (in_array($to, ['completed', 'cancelled'], true)) TrackingService::syncPurchase($id);   // prestation terminée avec encaissement saisi : Purchase ; annulation : jamais, trace d'ajustement si besoin
     }
 
     public function cancel(int $id, ?int $userId, string $reason = ''): void { $this->changeStatus($id, 'cancelled', $userId, $reason ?: null); }

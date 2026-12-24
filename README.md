@@ -215,3 +215,14 @@ Administration → Configuration → Connexion Claude (MCP) : active un serveur 
 ## Emails : éviter les indésirables, notification forcée
 
 Administration → Configuration → Délivrabilité des emails : contrôles SPF, DKIM (sélecteur à saisir dans Email), DMARC, MX du domaine d expédition, cohérence avec le site, relecture des modèles. Les emails partent en texte + HTML (multipart), avec identifiants de message et EHLO alignés sur le domaine de l expéditeur, Reply-To, marquage automatique pour les messages transactionnels et List-Unsubscribe pour le marketing. Notification forcée (Paramètres → Notifications, activée par défaut) : réservation reçue, confirmée, modifiée, annulée et rappel partent par email ET SMS ; bouton « Renvoyer la notification » sur chaque réservation ; bandeau rouge si un message est définitivement non remis.
+
+## Meta : Purchase uniquement sur les ventes encaissées
+
+L événement Purchase (pixel navigateur + API Conversions serveur) ne part que pour de l argent réellement encaissé, avec le même event_id pour la déduplication (pur-<référence>-<cumul encaissé>) :
+- paiement en ligne : seulement après confirmation côté serveur (signature PayTech / confirmation API PayDunya), jamais sur l adresse de retour ; les paiements de test (bac à sable) ne comptent pas ;
+- paiement à l équipe : seulement quand la prestation est terminée ET que le montant encaissé est saisi sur la réservation ;
+- commande créée, paiement en attente, échoué, annulé, réservation annulée : jamais ;
+- paiement partiel puis complément : seule la différence est envoyée, jamais plus que l encaissé (plafonné au total) ; remboursement ou annulation après envoi : ajustement noté, aucun achat supplémentaire (Meta ne permet pas de retirer un achat : corriger dans Events Manager si besoin) ;
+- consentement : mémorisé à la commande et au départ vers le paiement (table tracking_events, migration 021) ; sans consentement, rien n est transmis ;
+- historique et déduplication : table tracking_events (clé unique événement + identifiant), visible sur la fiche réservation ; les échecs sont rejoués par /cron/run (3 jours, 5 essais).
+Test avec Events Manager : saisir le code de test Meta dans Marketing → Canaux → Meta ; il est ajouté aussi aux événements Purchase. Après mise à jour : php bin/migrate.php (ou le bouton du bandeau jaune).

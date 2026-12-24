@@ -45,6 +45,11 @@
     var key = 'mk_done_' + ev.id;
     try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch (e) { /* stockage indisponible : on envoie quand même */ }
     var value = Number(ev.value) || 0;
+    if (ev.name === 'purchase') {   // vente encaissée, confirmée par le serveur : même identifiant que l'envoi serveur (déduplication par Meta)
+      if (window.fbq) window.fbq('track', 'Purchase', { value: value, currency: cfg.currency, content_ids: ev.content_ids || [], content_type: 'product', content_name: ev.content_name || '', content_category: ev.content_category || '', num_items: Number(ev.num_items) || 1 }, { eventID: ev.id });
+      if (window.gtag && cfg.ga4) window.gtag('event', 'purchase', { transaction_id: ev.id, value: value, currency: cfg.currency, items: (ev.content_ids || []).map(function (id) { return { item_id: id, item_name: ev.content_name || '', item_category: ev.content_category || '' }; }) });
+      return;
+    }
     if (window.fbq) window.fbq('track', 'Lead', { value: value, currency: cfg.currency }, { eventID: ev.id });   // même identifiant que l'envoi serveur : Meta ne compte qu'une fois
     if (window.gtag) {
       if (cfg.gads && cfg.labelBooking) window.gtag('event', 'conversion', { send_to: cfg.gads + '/' + cfg.labelBooking, value: value, currency: cfg.currency, transaction_id: ev.id });

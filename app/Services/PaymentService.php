@@ -204,6 +204,7 @@ final class PaymentService
         $b = Database::one('SELECT status FROM bookings WHERE id = ?', [(int) $p['booking_id']]);
         try { (new BookingService())->history((int) $p['booking_id'], $b['status'] ?? null, $b['status'] ?? 'pending', null, 'Paiement en ligne reçu : ' . money((int) $p['amount']) . " ($label)"); } catch (\Throwable $e) { error_log('Historique paiement: ' . $e->getMessage()); }
         Audit::log('payment.paid', 'booking', (int) $p['booking_id'], ['provider' => $p['provider'], 'amount' => (int) $p['amount']], null);
+        TrackingService::syncPurchase((int) $p['booking_id']);   // Purchase Meta : seulement ici, une fois l'encaissement confirmé
     }
 
     private function markFinal(array $p, string $status, ?string $why): void

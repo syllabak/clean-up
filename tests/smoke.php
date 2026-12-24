@@ -793,6 +793,35 @@ T::ok((int) \App\Core\Database::val('SELECT COUNT(*) FROM notification_logs') > 
 \App\Core\Database::exec("DELETE FROM notification_logs WHERE status = 'failed'");
 [, , $b] = $admin->get('/admin'); T::ok(!str_contains($b, 'pas pu être remis'), 'plus d\'échec : le bandeau disparaît');
 
+T::group('Meta Purchase : pages et administration');
+foreach (['meta_enabled' => '1', 'meta_pixel_id' => '123456789012345', 'meta_capi_token' => ''] as $k => $v) setting_set('mk_' . $k, $v); \App\Core\Database::reset();
+$mkFree = function (int $dow, int $min, string $phone, string $email) { for ($off = 4; $off <= 29; $off++) { $d = date('Y-m-d', strtotime("+$off day")); if ((int) date('N', strtotime($d)) === 7) continue; foreach (['10:00', '11:30', '15:00', '16:30', '08:30'] as $t) { try { return (new \App\Services\BookingService())->create(wash_input($d, $t, 'Unité 15', ['phone' => $phone, 'email' => $email])); } catch (\App\Services\SlotUnavailableException) {} } } throw new \RuntimeException('aucun créneau libre pour le test'); };   // premier jour et créneau libres
+$pb = $mkFree(3, 12, '77 700 00 91', 'achat@example.com');
+$pcl = new Client($port);
+[$s, , $b] = $pcl->get('/paiement/retour/' . $pb['reference']); T::ok($s === 200 && !str_contains($b, 'name="mk-event"'), 'retour de paiement avec réservation non payée : aucun événement d\'achat dans la page');
+\App\Core\Database::exec("INSERT INTO payments (company_id, booking_id, provider, amount, status, ref, env, created_at, paid_at) VALUES (1, ?, 'paytech', ?, 'paid', ?, 'prod', ?, ?)", [(int) $pb['id'], (int) $pb['total'], $pb['reference'] . '-ZZ1', now(), now()]);
+\App\Core\Database::exec('UPDATE bookings SET paid_at = ?, declared_amount = ? WHERE id = ?', [now(), (int) $pb['total'], (int) $pb['id']]);
+[$s, , $b] = $pcl->get('/paiement/retour/' . $pb['reference']); T::ok(!str_contains($b, '"name":"purchase"'), 'paiement noté payé mais aucun achat enregistré côté serveur : aucun événement navigateur');
+\App\Services\TrackingService::syncPurchase((int) $pb['id']); \App\Core\Database::reset();
+$row = \App\Core\Database::one("SELECT * FROM tracking_events WHERE booking_id = ? AND event = 'Purchase'", [(int) $pb['id']]);
+T::ok($row && $row['status'] === 'skipped' && (int) $row['value'] === (int) $pb['total'], 'jeton Meta absent : achat enregistré dans l\'historique, non transmis (motif noté)');
+[, , $b1] = $pcl->get('/paiement/retour/' . $pb['reference']); [, , $b2] = $pcl->get('/paiement/retour/' . $pb['reference']);
+preg_match('/name="mk-event" content="([^"]+)"/', $b1, $m1); preg_match('/name="mk-event" content="([^"]+)"/', $b2, $m2);
+$ev = json_decode(html_entity_decode($m1[1] ?? '{}'), true);
+T::ok(($ev['name'] ?? '') === 'purchase' && ($ev['id'] ?? '') === $row['event_id'] && ($ev['value'] ?? 0) === (int) $pb['total'] && ($m1[1] ?? 'a') === ($m2[1] ?? 'b'), 'paiement confirmé : événement navigateur avec le même identifiant que le serveur, identique après rechargement');
+T::eq((int) \App\Core\Database::val("SELECT COUNT(*) FROM tracking_events WHERE booking_id = ? AND event = 'Purchase'", [(int) $pb['id']]), 1, 'pages rechargées : toujours un seul achat dans l\'historique');
+T::ok(str_contains(file_get_contents(__DIR__ . '/../public/assets/js/marketing.js'), "ev.name === 'purchase'") && str_contains(file_get_contents(__DIR__ . '/../public/assets/js/marketing.js'), "mk_done_"), 'script : Purchase navigateur protégé contre les rechargements (une fois par identifiant)');
+[, , $b] = $admin->get('/admin/reservations/' . (int) $pb['id']); T::ok(str_contains($b, 'Suivi publicitaire (Meta)') && str_contains($b, 'Achat'), 'fiche réservation : historique des achats transmis ou non');
+// encaissement saisi par l'équipe depuis l'administration
+$pc = $mkFree(4, 12, '77 700 00 92', 'cash@example.com'); $svcH = new \App\Services\BookingService();
+$svcH->changeStatus((int) $pc['id'], 'confirmed'); $svcH->changeStatus((int) $pc['id'], 'completed');
+$admin->post('/admin/reservations/' . (int) $pc['id'] . '/montant', ['_csrf' => $admin->token('/admin/reservations/' . (int) $pc['id']), 'declared_amount' => (string) (int) $pc['total'], 'payment_note' => 'Espèces']); \App\Core\Database::reset();
+$rc = \App\Core\Database::one("SELECT * FROM tracking_events WHERE booking_id = ? AND event = 'Purchase'", [(int) $pc['id']]);
+T::ok($rc && $rc['source'] === 'cash' && (int) $rc['value'] === (int) $pc['total'], 'montant encaissé saisi dans l\'administration sur une prestation terminée : achat enregistré (espèces)');
+$admin->post('/admin/reservations/' . (int) $pc['id'] . '/montant', ['_csrf' => $admin->token('/admin/reservations/' . (int) $pc['id']), 'declared_amount' => (string) (int) $pc['total'], 'payment_note' => 'Espèces']); \App\Core\Database::reset();
+T::eq((int) \App\Core\Database::val("SELECT COUNT(*) FROM tracking_events WHERE booking_id = ? AND event = 'Purchase'", [(int) $pc['id']]), 1, 'même montant saisi deux fois : toujours un seul achat');
+foreach (['meta_enabled', 'meta_pixel_id', 'meta_capi_token'] as $k) setting_set('mk_' . $k, ''); \App\Core\Database::reset();
+
 T::group('Mise à jour de la base sans terminal');
 [, , $b] = $admin->get('/admin'); T::ok(!str_contains($b, 'La base de données n\'est pas à jour'), 'base à jour : aucun bandeau d\'alerte');
 $last = '019_chatbot';   // migration qui peut être rejouée sans effet de bord

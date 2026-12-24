@@ -21,7 +21,8 @@ final class CronController extends Controller
         $this->checkToken();
         $n = new NotificationService();
         \App\Services\JourneyService::purge();   // la mesure du parcours est gardée 180 jours
-        json_response(['reminders' => $n->sendReminders(), 'retried_ok' => $n->retryDue(), 'campaign_messages' => (new \App\Services\MarketingService())->processQueue(), 'subscriptions' => (new \App\Services\SubscriptionService())->generateAll()]);
+        $metaRetried = \App\Services\TrackingService::retryPurchases();
+        json_response(['meta_purchases_retried' => $metaRetried, 'reminders' => $n->sendReminders(), 'retried_ok' => $n->retryDue(), 'campaign_messages' => (new \App\Services\MarketingService())->processQueue(), 'subscriptions' => (new \App\Services\SubscriptionService())->generateAll()]);
     }
 
     /** Aide au dépannage (réponse protégée par le jeton) : tables attendues par les migrations mais absentes, et fin du journal d'erreurs. */

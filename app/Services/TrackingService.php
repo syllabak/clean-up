@@ -102,7 +102,7 @@ final class TrackingService
 
     // ------------------------------------------------------------------ API Conversions (Meta), côté serveur
     /** Charge utile envoyée à Meta. Les coordonnées sont hachées (SHA-256) avant tout envoi. */
-    public static function metaPayload(string $event, string $eventId, array $user, int $value, array $attr, string $sourceUrl, ?string $testCode = null): array
+    public static function metaPayload(string $event, string $eventId, array $user, int $value, array $attr, string $sourceUrl, ?string $testCode = null, array $custom = [], ?int $eventTime = null): array
     {
         $h = fn(string $s) => hash('sha256', mb_strtolower(trim($s)));
         $u = [];
@@ -113,8 +113,8 @@ final class TrackingService
         if (!empty($user['ip'])) $u['client_ip_address'] = $user['ip'];
         if (!empty($user['ua'])) $u['client_user_agent'] = $user['ua'];
         if (!empty($attr['fbclid'])) $u['fbc'] = 'fb.1.' . time() . '000.' . $attr['fbclid'];
-        $payload = ['data' => [['event_name' => $event, 'event_time' => time(), 'event_id' => $eventId, 'action_source' => 'website', 'event_source_url' => $sourceUrl,
-            'user_data' => $u, 'custom_data' => ['value' => $value, 'currency' => 'XOF']]]];
+        $payload = ['data' => [['event_name' => $event, 'event_time' => $eventTime ?? time(), 'event_id' => $eventId, 'action_source' => 'website', 'event_source_url' => $sourceUrl,
+            'user_data' => $u, 'custom_data' => ['value' => $value, 'currency' => 'XOF'] + $custom]]];
         if ($testCode) $payload['test_event_code'] = $testCode;
         return $payload;
     }
@@ -131,12 +131,159 @@ final class TrackingService
             $version = 'v21.0';
             $payload = self::metaPayload($event, $eventId, $user + ['ip' => Request::ip(), 'ua' => $_SERVER['HTTP_USER_AGENT'] ?? ''], $value, self::attribution(),
                 app_origin() . '/', ChannelConfig::get('meta_test_code') ?: null);
-            [$status, $body] = Http::postJson("https://graph.facebook.com/$version/$pixel/events", json_encode($payload, JSON_UNESCAPED_UNICODE), ['Authorization: Bearer ' . $token], 4);
+            [$status, $body] = self::post("https://graph.facebook.com/$version/$pixel/events", json_encode($payload, JSON_UNESCAPED_UNICODE), ['Authorization: Bearer ' . $token]);
             $ok = $status >= 200 && $status < 300;
             self::log('meta', $event, $eventId, $ok, $ok ? null : Http::errorText($status, $body));
         } catch (\Throwable $e) {
             self::log('meta', $event, $eventId, false, $e->getMessage());
         }
+    }
+
+
+    /** Pour les tests : callable(string $url, string $json, array $headers): array{0:int,1:string}. */
+    public static $transport = null;
+
+    private static function post(string $url, string $json, array $headers): array
+    {
+        return self::$transport !== null ? (self::$transport)($url, $json, $headers) : Http::postJson($url, $json, $headers, 4);
+    }
+
+    // ------------------------------------------------------------------ Ventes encaissées : événement Purchase
+    /**
+     * Règle : « Purchase » ne part que pour de l'argent réellement encaissé.
+     *  - paiement en ligne : seulement une fois « paid » (statut confirmé côté serveur après vérification de la signature du prestataire ; jamais l'adresse de retour) ;
+     *    les paiements de test (bac à sable PayTech / PayDunya) ne comptent pas ;
+     *  - paiement à l'équipe : seulement quand la prestation est terminée ET que le montant encaissé a été saisi ;
+     *  - réservation annulée, commande créée, paiement en attente, échoué ou annulé : jamais.
+     * @return array{0:int,1:string,2:?string} [montant encaissé en FCFA, origine « online » ou « cash », date de confirmation UTC]
+     */
+    public static function collected(array $b): array
+    {
+        if (($b['status'] ?? '') === 'cancelled') return [0, '', null];
+        $paid = Database::all("SELECT amount, env, paid_at FROM payments WHERE booking_id = ? AND status = 'paid' ORDER BY id", [(int) $b['id']]);
+        if ($paid) {   // un paiement en ligne existe : c'est lui qui fait foi (declared_amount n'en est que la copie)
+            $live = array_values(array_filter($paid, fn($p) => ($p['env'] ?? '') !== 'test'));
+            $sum = (int) array_sum(array_column($live, 'amount'));
+            return [min($sum, (int) $b['total']), 'online', $live ? (string) end($live)['paid_at'] : null];
+        }
+        if (($b['status'] ?? '') === 'completed' && (int) ($b['declared_amount'] ?? 0) > 0) return [min((int) $b['declared_amount'], (int) $b['total']), 'cash', (string) ($b['updated_at'] ?? now())];
+        return [0, '', null];
+    }
+
+    /** Dernière décision de consentement du visiteur (commande, puis départ vers le paiement) : la plus récente l'emporte. */
+    private static function consentRow(int $bookingId): ?array
+    {
+        return Database::one("SELECT * FROM tracking_events WHERE booking_id = ? AND event IN ('Lead','PaymentStart') ORDER BY id DESC LIMIT 1", [$bookingId]);
+    }
+
+    /** Enregistre le consentement du visiteur au moment d'une commande ou d'un départ vers le paiement (adresse IP et navigateur gardés seulement s'il a accepté). */
+    public static function recordConsent(string $event, array $b): void
+    {
+        try {
+            $ok = ($_COOKIE['mk_consent'] ?? '') === '1';
+            Database::insert('tracking_events', ['company_id' => Env::companyId(), 'booking_id' => (int) $b['id'], 'event' => $event, 'event_id' => ($event === 'Lead' ? $b['reference'] : 'ps-' . $b['reference'] . '-' . bin2hex(random_bytes(3))),
+                'source' => null, 'value' => 0, 'consent' => $ok ? 1 : 0, 'ip' => $ok ? mb_substr(Request::ip(), 0, 45) : null, 'ua' => $ok ? mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255) : null,
+                'status' => 'logged', 'reason' => $ok ? 'consentement donné' : 'sans consentement', 'created_at' => now()]);
+        } catch (\Throwable) { /* le suivi ne doit jamais gêner une commande */ }
+    }
+
+    /**
+     * À appeler après tout changement d'état financier (paiement confirmé, prestation terminée, montant encaissé saisi, annulation). Idempotent :
+     * on compare ce qui est encaissé à ce qui a déjà été transmis, et on n'envoie que la différence positive (paiement partiel, complément).
+     * @return string issue : none, sent, skipped, failed, duplicate, adjusted
+     */
+    public static function syncPurchase(int $bookingId): string
+    {
+        try {
+            $b = Database::one('SELECT * FROM bookings WHERE id = ?', [$bookingId]);
+            if (!$b) return 'none';
+            [$collected, $source, $at] = self::collected($b);
+            $sent = (int) Database::val("SELECT COALESCE(SUM(value),0) FROM tracking_events WHERE booking_id = ? AND event = 'Purchase' AND status = 'sent'", [$bookingId]);
+            if ($collected < $sent) {   // remboursement, annulation ou correction de montant après transmission : Meta ne permet pas de retirer un achat ; on garde la trace, on n'envoie rien
+                $adj = 'adj-' . $b['reference'] . '-' . $collected;
+                if (!Database::val("SELECT id FROM tracking_events WHERE event = 'PurchaseAdjustment' AND event_id = ?", [$adj])) {
+                    Database::insert('tracking_events', ['company_id' => Env::companyId(), 'booking_id' => $bookingId, 'event' => 'PurchaseAdjustment', 'event_id' => $adj, 'source' => $source ?: null, 'value' => $collected - $sent, 'consent' => 0,
+                        'status' => 'logged', 'reason' => "Encaissé " . $collected . " < déjà transmis " . $sent . " : aucun nouvel achat envoyé, à corriger dans Events Manager si besoin", 'created_at' => now()]);
+                }
+                return 'adjusted';
+            }
+            $delta = $collected - $sent;
+            if ($delta <= 0) return 'none';
+            $eventId = 'pur-' . $b['reference'] . '-' . $collected;   // un identifiant par palier encaissé : le même palier ne part jamais deux fois
+            $c = self::consentRow($bookingId); $consent = $c && (int) $c['consent'] === 1;
+            $reason = null; $status = 'pending';
+            if (!self::metaPixel() || ChannelConfig::get('meta_capi_token') === '') { $status = 'skipped'; $reason = 'Meta (pixel ou jeton API) non configuré'; }
+            elseif (!$consent) { $status = 'skipped'; $reason = $c ? 'visiteur sans consentement' : 'consentement inconnu (aucune commande suivie dans un navigateur)'; }
+            elseif (strtotime((string) $at . ' UTC') < time() - 6 * 86400) { $status = 'skipped'; $reason = 'plus de 6 jours : refusé par Meta'; }
+            try {
+                $id = Database::insert('tracking_events', ['company_id' => Env::companyId(), 'booking_id' => $bookingId, 'event' => 'Purchase', 'event_id' => $eventId, 'source' => $source, 'value' => $delta, 'currency' => 'XOF', 'consent' => $consent ? 1 : 0,
+                    'ip' => $consent ? $c['ip'] : null, 'ua' => $consent ? $c['ua'] : null, 'status' => $status, 'reason' => $reason, 'event_time' => $at ? gmdate('Y-m-d H:i:s', strtotime($at . ' UTC')) : now(), 'created_at' => now()]);
+            } catch (\PDOException) { return 'duplicate'; }   // clé unique : ce palier a déjà été traité (webhook reçu plusieurs fois, double clic…)
+            if ($status !== 'pending') return 'skipped';
+            return self::sendPurchaseRow((int) $id) ? 'sent' : 'failed';
+        } catch (\Throwable $e) { error_log('Suivi Purchase : ' . $e->getMessage()); return 'failed'; }
+    }
+
+    /** Contenu commercial de l'achat : services, catégorie, quantité. @return array{ids:list<string>,name:string,category:string,num:int} */
+    public static function contents(int $bookingId): array
+    {
+        $items = Database::all('SELECT i.service_id, i.name, i.quantity FROM booking_items i WHERE i.booking_id = ? ORDER BY i.id', [$bookingId]);
+        $cat = (string) Database::val('SELECT c.name FROM bookings b JOIN services s ON s.id = b.service_id LEFT JOIN service_categories c ON c.id = s.category_id WHERE b.id = ?', [$bookingId]);
+        if (!$items) { $s = Database::one('SELECT s.id, s.name FROM bookings b JOIN services s ON s.id = b.service_id WHERE b.id = ?', [$bookingId]); $items = $s ? [['service_id' => $s['id'], 'name' => $s['name'], 'quantity' => 1]] : []; }
+        return ['ids' => array_values(array_unique(array_map(fn($i) => (string) $i['service_id'], $items))), 'name' => mb_substr(implode(' + ', array_unique(array_column($items, 'name'))), 0, 100),
+            'category' => $cat !== '' ? $cat : 'Nettoyage', 'num' => max(1, (int) array_sum(array_column($items, 'quantity')))];
+    }
+
+    /** Envoie (ou renvoie) une ligne « Purchase » à l'API Conversions de Meta. */
+    public static function sendPurchaseRow(int $id): bool
+    {
+        $r = Database::one("SELECT * FROM tracking_events WHERE id = ? AND event = 'Purchase'", [$id]);
+        if (!$r || $r['status'] === 'sent' || (int) $r['value'] <= 0) return false;
+        $b = Database::one('SELECT b.*, c.first_name, c.last_name, c.phone, c.email FROM bookings b JOIN customers c ON c.id = b.customer_id WHERE b.id = ?', [(int) $r['booking_id']]);
+        $pixel = self::metaPixel(); $token = ChannelConfig::get('meta_capi_token');
+        if (!$b || !$pixel || $token === '') return false;
+        $k = self::contents((int) $b['id']);
+        $payload = self::metaPayload('Purchase', (string) $r['event_id'], ['phone' => $b['phone'], 'email' => $b['email'] ?? '', 'first_name' => $b['first_name'], 'last_name' => $b['last_name'], 'ip' => $r['ip'], 'ua' => $r['ua']],
+            (int) $r['value'], ['fbclid' => $b['fbclid'] ?? null], app_origin() . '/', ChannelConfig::get('meta_test_code') ?: null,
+            ['content_ids' => $k['ids'], 'content_type' => 'product', 'content_name' => $k['name'], 'content_category' => $k['category'], 'num_items' => $k['num'], 'order_id' => (string) $b['reference']],
+            strtotime((string) $r['event_time'] . ' UTC') ?: time());
+        $attempts = (int) $r['attempts'] + 1;
+        try {
+            [$status, $res] = self::post('https://graph.facebook.com/v21.0/' . $pixel . '/events', json_encode($payload, JSON_UNESCAPED_UNICODE), ['Authorization: Bearer ' . $token]);
+            $ok = $status >= 200 && $status < 300;
+            Database::update('tracking_events', $id, ['status' => $ok ? 'sent' : 'failed', 'attempts' => $attempts, 'reason' => $ok ? null : mb_substr(Http::errorText($status, $res), 0, 255), 'sent_at' => $ok ? now() : null]);
+            self::log('meta', 'Purchase', (string) $r['event_id'], $ok, $ok ? null : Http::errorText($status, $res));
+            return $ok;
+        } catch (\Throwable $e) {
+            Database::update('tracking_events', $id, ['status' => 'failed', 'attempts' => $attempts, 'reason' => mb_substr($e->getMessage(), 0, 255)]);
+            return false;
+        }
+    }
+
+    /** Reprise des envois échoués (panne de Meta) : trois jours, cinq essais. Appelé par la tâche planifiée. */
+    public static function retryPurchases(): int
+    {
+        $n = 0;
+        if (!Database::tableExists('tracking_events')) return 0;
+        foreach (Database::all("SELECT id FROM tracking_events WHERE event = 'Purchase' AND status = 'failed' AND attempts < 5 AND created_at >= ? ORDER BY id LIMIT 50", [gmdate('Y-m-d H:i:s', time() - 3 * 86400)]) as $r) if (self::sendPurchaseRow((int) $r['id'])) $n++;
+        return $n;
+    }
+
+    /** Historique des événements transmis pour une réservation (affiché dans l'administration). */
+    public static function history(int $bookingId): array
+    {
+        try { return Database::all("SELECT event, event_id, source, value, status, reason, created_at FROM tracking_events WHERE booking_id = ? AND event IN ('Purchase','PurchaseAdjustment') ORDER BY id", [$bookingId]); }
+        catch (\Throwable) { return []; }   // base pas encore mise à jour : la fiche réservation reste utilisable
+    }
+
+    /** Achat à signaler au navigateur (pixel + GA4) sur la page de retour de paiement : seulement s'il existe côté serveur, donc après confirmation réelle. */
+    public static function browserPurchase(int $bookingId): ?array
+    {
+        try { $r = Database::one("SELECT * FROM tracking_events WHERE booking_id = ? AND event = 'Purchase' AND source = 'online' AND value > 0 ORDER BY id DESC LIMIT 1", [$bookingId]); }
+        catch (\Throwable) { return null; }
+        if (!$r) return null;
+        $k = self::contents($bookingId);
+        return ['name' => 'purchase', 'id' => $r['event_id'], 'value' => (int) $r['value'], 'content_ids' => $k['ids'], 'content_name' => $k['name'], 'content_category' => $k['category'], 'num_items' => $k['num']];
     }
 
     private static function log(string $provider, string $event, string $ref, bool $ok, ?string $error): void
